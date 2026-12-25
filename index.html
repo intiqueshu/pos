@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>POS & Stock — Conectado a Google Sheets</title>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    :root {
+      --navy: #1e293b;
+      --slate: #334155;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #64748b;
+      --blue: #0284c7;
+      --green: #15803d;
+      --green-bg: #dcfce7;
+      --amber: #b45309;
+      --amber-bg: #fef3c7;
+      --red: #b91c1c;
+      --red-bg: #fee2e2;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    header {
+      background: var(--navy); color: #fff; padding: 14px 20px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    header h1 { margin: 0; font-size: 18px; }
+    .conn-badge {
+      font-size: 12px; padding: 5px 10px; border-radius: 999px; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+    }
+    .conn-off { background: #334155; color: #e2e8f0; }
+    .conn-on { background: var(--green-bg); color: var(--green); }
+    nav {
+      display: flex; gap: 6px; background: var(--slate); padding: 8px 20px; overflow-x: auto;
+    }
+    nav button {
+      background: transparent; color: #e2e8f0; border: none; padding: 8px 14px;
+      border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 13px; white-space: nowrap;
+    }
+    nav button.active { background: #fff; color: var(--navy); }
+    main { max-width: 1200px; margin: 18px auto; padding: 0 16px 40px; }
+    .view { display: none; }
+    .view.active { display: block; }
+    .grid-pos { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; }
+    @media (max-width: 860px) { .grid-pos { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+      padding: 16px; box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+    }
+    .card h2 { margin: 0 0 12px; font-size: 16px; color: var(--navy); }
+    input, select, textarea {
+      width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 6px;
+      font-size: 14px; color: var(--text); background: #fff;
+    }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 9px 14px; border-radius: 6px; border: none; cursor: pointer;
+      font-weight: 600; font-size: 13px;
+    }
+    .btn-primary { background: var(--blue); color: #fff; }
+    .btn-success { background: var(--green); color: #fff; }
+    .btn-danger { background: var(--red); color: #fff; }
+    .btn-ghost { background: #e2e8f0; color: var(--navy); }
+    .btn-sm { padding: 4px 8px; font-size: 12px; }
+    .prod-list {
+      margin-top: 12px; max-height: 520px; overflow-y: auto;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px;
+    }
+    .prod-item {
+      border: 1px solid var(--border); border-radius: 8px; padding: 10px; cursor: pointer;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 6px;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .prod-item:hover { border-color: var(--blue); background: #f0f9ff; }
+    .prod-name { font-weight: 600; font-size: 13px; }
+    .prod-meta { font-size: 11px; color: var(--muted); }
+    .prod-price { font-weight: 700; color: var(--navy); font-size: 14px; }
+    .pill {
+      display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 600;
+    }
+    .pill-ok { background: var(--green-bg); color: var(--green); }
+    .pill-low { background: var(--amber-bg); color: var(--amber); }
+    .pill-out { background: var(--red-bg); color: var(--red); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { background: #f8fafc; font-weight: 700; color: var(--navy); position: sticky; top: 0; }
+    .cart-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 0; border-bottom: 1px solid var(--border);
+    }
+    .qty-ctrl { display: inline-flex; align-items: center; gap: 6px; }
+    .qty-ctrl button { width: 26px; height: 26px; border: 1px solid var(--border); background: #fff; border-radius: 4px; cursor: pointer; font-weight: 700; }
+    .total-box {
+      margin-top: 12px; padding: 12px; background: #f8fafc; border-radius: 8px;
+      display: flex; justify-content: space-between; align-items: center; font-size: 18px; font-weight: 700;
+    }
+    .origin-box {
+      background: #0f172a; color: #e2e8f0; padding: 10px 12px; border-radius: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0;
+    }
+    .step {
+      border-left: 3px solid var(--blue); padding: 6px 12px; margin: 10px 0; background: #f8fafc; border-radius: 0 6px 6px 0;
+      font-size: 13px;
+    }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+    @media (max-width: 700px) { .form-grid { grid-template-columns: 1fr; } }
+    label { display: block; font-size: 12px; font-weight: 600; color: var(--slate); margin-bottom: 4px; }
+    .status-msg { margin-top: 10px; font-size: 13px; padding: 8px 12px; border-radius: 6px; }
+    .msg-ok { background: var(--green-bg); color: var(--green); }
+    .msg-err { background: var(--red-bg); color: var(--red); }
+    .msg-info { background: #e0f2fe; color: #0369a1; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>POS &amp; Control de Stock</h1>
+    </div>
+    <div id="connBadge" class="conn-badge conn-off" onclick="switchTab('sheets')">
+      <span id="connDot">●</span> <span id="connText">Sin conectar a Google Sheets</span>
+    </div>
+  </header>
+
+  <nav>
+    <button class="active" data-tab="pos" onclick="switchTab('pos')">Caja / Venta</button>
+    <button data-tab="sales" onclick="switchTab('sales')">Registro de Ventas (<span id="salesCount">0</span>)</button>
+    <button data-tab="inv" onclick="switchTab('inv')">Inventario (<span id="invCount">0</span>)</button>
+    <button data-tab="sheets" onclick="switchTab('sheets')">Conectar Google Sheets</button>
+  </nav>
+
+  <main>
+    <!-- POS -->
+    <section id="view-pos" class="view active">
+      <div class="grid-pos">
+        <div class="card">
+          <h2>Buscar Producto</h2>
+          <div style="display:flex; gap:8px;">
+            <input id="posSearch" type="text" placeholder="Buscar por nombre, código (P-001) o categoría..." oninput="renderPosGrid()" />
+            <select id="posCat" style="max-width:200px;" onchange="renderPosGrid()">
+              <option value="">Todas las categorías</option>
+            </select>
+          </div>
+          <div id="posGrid" class="prod-list"></div>
+        </div>
+
+        <div class="card">
+          <h2>Carrito de Venta</h2>
+          <div id="cartItems"><p style="color:var(--muted); font-size:13px;">Tocá un producto para agregarlo.</p></div>
+          <div class="total-box">
+            <span>Total</span>
+            <span id="cartTotal">$ 0</span>
+          </div>
+          <div style="margin-top:12px;">
+            <label for="payMethod">Medio de Pago</label>
+            <select id="payMethod">
+              <option value="Efectivo">Efectivo</option>
+              <option value="Mercado Pago">Mercado Pago</option>
+              <option value="Débito">Débito</option>
+              <option value="Crédito">Crédito</option>
+              <option value="Transferencia">Transferencia</option>
+            </select>
+          </div>
+          <div style="margin-top:10px;">
+            <label for="saleNote">Nota (opcional)</label>
+            <input id="saleNote" type="text" placeholder="Ej: cliente habitual, sin bolsa..." />
+          </div>
+          <div style="display:flex; gap:8px; margin-top:14px;">
+            <button class="btn btn-success" style="flex:1;" onclick="confirmSale()">Confirmar Venta</button>
+            <button class="btn btn-ghost" onclick="clearCart()">Limpiar</button>
+          </div>
+          <div id="posMsg"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SALES LOG -->
+    <section id="view-sales" class="view">
+      <div class="card">
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
+          <h2 style="margin:0;">Registro de Ventas</h2>
+          <div style="display:flex; gap:8px;">
+            <button class="btn btn-primary btn-sm" onclick="syncFromSheets()">Traer de Google Sheets</button>
+            <button class="btn btn-ghost btn-sm" onclick="exportSalesCSV()">Exportar CSV</button>
+          </div>
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Fecha</th>
+                <th>Código</th>
+                <th>Producto</th>
+                <th>Precio Unit.</th>
+                <th>Cant.</th>
+                <th>Total</th>
+                <th>Pago</th>
+                <th>Estado</th>
+                <th>Sincronizado</th>
+                <th>Acción</th>
+              </tr>
+            </thead>
+            <tbody id="salesBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- INVENTORY -->
+    <section id="view-inv" class="view">
+      <div class="card">
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
+          <h2 style="margin:0;">Inventario y Costos</h2>
+          <div style="display:flex; gap:8px;">
+            <input id="invSearch" type="text" placeholder="Filtrar..." style="max-width:220px;" oninput="renderInvTable()" />
+            <button class="btn btn-primary btn-sm" onclick="syncFromSheets()">Traer de Google Sheets</button>
+            <button class="btn btn-ghost btn-sm" onclick="exportInvCSV()">Exportar CSV</button>
+          </div>
+        </div>
+        <div style="overflow-x:auto; max-height:600px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Código</th>
+                <th>Producto</th>
+                <th>Categoría</th>
+                <th>Precio Venta</th>
+                <th>Costo Unit.</th>
+                <th>Stock Inicial</th>
+                <th>Vendidos</th>
+                <th>Stock Actual</th>
+                <th>Estado</th>
+              </tr>
+            </thead>
+            <tbody id="invBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- GOOGLE SHEETS CONNECTION WIZARD -->
+    <section id="view-sheets" class="view">
+      <div class="card">
+        <h2>Conectar con Google Sheets (Backend)</h2>
+        <p style="font-size:13px; color:var(--muted); margin-top:0;">
+          Una vez conectado, la configuración y los datos se guardan en <strong>localStorage</strong> para tus próximas sesiones. Cada venta confirmada se agrega automáticamente a tu hoja <code>Registro de Ventas</code>.
+        </p>
+
+        <div class="step">
+          <strong>Paso 1:</strong> Importá el archivo <code>control_negocio_google_sheets.xlsx</code> en Google Drive y abrilo como Google Sheet.
+        </div>
+        <div class="step">
+          <strong>Paso 2:</strong> En <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">Google Cloud Console</a> creá un proyecto, activá <strong>Google Sheets API</strong> y en <em>Credenciales → Crear credenciales → ID de cliente de OAuth</em> elegí <strong>Aplicación web</strong>. Copiá este origen exacto en <em>Orígenes de JavaScript autorizados</em>:
+          <div class="origin-box">
+            <span id="currentOrigin"></span>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="copyOrigin()">Copiar origen</button>
+          </div>
+        </div>
+        <div class="step">
+          <strong>Paso 3:</strong> Pegá tu <strong>Client ID</strong> y el <strong>link de tu Google Sheet</strong> acá abajo, guardá y hacé clic en <strong>Autorizar con Google</strong>.
+        </div>
+
+        <div class="form-grid" style="margin-top:16px;">
+          <div>
+            <label for="gsClientId">Google OAuth Client ID</label>
+            <input id="gsClientId" type="text" placeholder="123456789-xxxx.apps.googleusercontent.com" />
+          </div>
+          <div>
+            <label for="gsSheetUrl">URL o ID de Google Sheet</label>
+            <input id="gsSheetUrl" type="text" placeholder="https://docs.google.com/spreadsheets/d/..." />
+          </div>
+          <div>
+            <label for="gsInvTab">Nombre pestaña Inventario</label>
+            <input id="gsInvTab" type="text" value="Inventario y Buscador" />
+          </div>
+          <div>
+            <label for="gsSalesTab">Nombre pestaña Ventas</label>
+            <input id="gsSalesTab" type="text" value="Registro de Ventas" />
+          </div>
+        </div>
+
+        <div style="display:flex; flex-wrap:wrap; gap:8px;">
+          <button class="btn btn-ghost" onclick="saveSheetsConfig()">Guardar Configuración</button>
+          <button class="btn btn-primary" onclick="authorizeGoogle()">Autorizar con Google</button>
+          <button class="btn btn-success" onclick="syncFromSheets()">Sincronizar ahora (Leer Sheet)</button>
+          <button class="btn btn-danger" onclick="disconnectGoogle()">Desconectar</button>
+        </div>
+        <div id="sheetsMsg"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    // Embedded initial inventory (from control_negocio_google_sheets.xlsx)
+    const DEFAULT_PRODUCTS = [{"code": "P-001", "name": "Limpiador Esencial", "category": "Limpieza", "price": 2000.0, "stockInit": 10, "cost": 849.9, "notes": "", "row": 5}, {"code": "P-002", "name": "Bolsitas x paquete", "category": "Limpieza y Bazar", "price": 2100.0, "stockInit": 10, "cost": null, "notes": "Paquete", "row": 6}, {"code": "P-003", "name": "Servilletas 10x", "category": "Limpieza y Bazar", "price": 200.0, "stockInit": 10, "cost": null, "notes": "Revisar precio/cantidad en hoja 1", "row": 7}, {"code": "P-004", "name": "Globos c/u 'Candela'", "category": "Cotillón / Bazar", "price": 200.0, "stockInit": 10, "cost": 1954.88, "notes": "Por unidad", "row": 8}, {"code": "P-005", "name": "Globos lápiz 'Candela' x 15 u.", "category": "Cotillón / Bazar", "price": 2000.0, "stockInit": 10, "cost": null, "notes": "Pack x 15 unidades", "row": 9}, {"code": "P-006", "name": "Rebozador Marolio", "category": "Almacén", "price": 1000.0, "stockInit": 10, "cost": 804.88, "notes": "", "row": 10}, {"code": "P-007", "name": "Trapo de piso", "category": "Limpieza", "price": 2500.0, "stockInit": 10, "cost": 1190.0, "notes": "", "row": 11}, {"code": "P-008", "name": "Escobillón", "category": "Limpieza", "price": 4500.0, "stockInit": 10, "cost": 3599.9, "notes": "", "row": 12}, {"code": "P-009", "name": "Paño sed metal x 1", "category": "Limpieza", "price": 1400.0, "stockInit": 10, "cost": 1099.89, "notes": "", "row": 13}, {"code": "P-010", "name": "Sprite / Coca Cola x 500cc", "category": "Bebidas", "price": 2300.0, "stockInit": 10, "cost": 1999.9, "notes": "", "row": 14}, {"code": "P-011", "name": "Gancia sin alcohol", "category": "Bebidas", "price": 2800.0, "stockInit": 10, "cost": 1949.9, "notes": "", "row": 15}, {"code": "P-012", "name": "Jabón en polvo Ala lavado a mano", "category": "Limpieza", "price": 2000.0, "stockInit": 10, "cost": 1499.9, "notes": "", "row": 16}, {"code": "P-013", "name": "Preservativos Tulipán", "category": "Farmacia / Varios", "price": 3500.0, "stockInit": 10, "cost": 2635.41, "notes": "", "row": 17}, {"code": "P-014", "name": "Bolsas 50x70", "category": "Limpieza y Bazar", "price": 1200.0, "stockInit": 10, "cost": 749.9, "notes": "", "row": 18}, {"code": "P-015", "name": "Bolsas Consorcio", "category": "Limpieza y Bazar", "price": 4000.0, "stockInit": 10, "cost": 2989.89, "notes": "", "row": 19}, {"code": "P-016", "name": "Bizcochuelo Marolio", "category": "Almacén", "price": 2300.0, "stockInit": 10, "cost": 1799.9, "notes": "", "row": 20}, {"code": "P-017", "name": "Mayonesa Hellmann's", "category": "Almacén", "price": 1000.0, "stockInit": 10, "cost": 689.89, "notes": "", "row": 21}, {"code": "P-018", "name": "Turrón Arcor", "category": "Kiosco / Golosinas", "price": 500.0, "stockInit": 10, "cost": 199.9, "notes": "", "row": 22}, {"code": "P-019", "name": "Papel Higiénico Higienol 4x30", "category": "Higiene y Perfumería", "price": 1900.0, "stockInit": 10, "cost": 1499.9, "notes": "", "row": 23}, {"code": "P-020", "name": "Papel Higiénico Esencial Bco 4x50", "category": "Higiene y Perfumería", "price": 2800.0, "stockInit": 10, "cost": 2099.89, "notes": "", "row": 24}, {"code": "P-021", "name": "Papel Higiénico Esencial Bco individual", "category": "Higiene y Perfumería", "price": 600.0, "stockInit": 10, "cost": 499.9, "notes": "Por unidad", "row": 25}, {"code": "P-022", "name": "Durazno en lata", "category": "Almacén", "price": 3800.0, "stockInit": 10, "cost": 2899.9, "notes": "", "row": 26}, {"code": "P-023", "name": "Pan dulce", "category": "Almacén", "price": 2800.0, "stockInit": 10, "cost": 1999.9, "notes": "Ver también Pan Dulce 400g ($4.500)", "row": 27}, {"code": "P-024", "name": "Galletitas Polvoritas", "category": "Kiosco / Galletitas", "price": 600.0, "stockInit": 10, "cost": 469.9, "notes": "", "row": 28}, {"code": "P-025", "name": "Escarbadientes", "category": "Bazar / Varios", "price": 600.0, "stockInit": 10, "cost": 449.89, "notes": "", "row": 29}, {"code": "P-026", "name": "Baggio", "category": "Bebidas", "price": 2000.0, "stockInit": 10, "cost": 1649.9, "notes": "", "row": 30}, {"code": "P-027", "name": "Agua Baggio 1.15L Naranja", "category": "Bebidas", "price": 2000.0, "stockInit": 10, "cost": 1699.9, "notes": "", "row": 31}, {"code": "P-028", "name": "Agua 2 Litros", "category": "Bebidas", "price": 2100.0, "stockInit": 10, "cost": 749.9, "notes": "", "row": 32}, {"code": "P-029", "name": "Agua Villa del Sur x 600cc", "category": "Bebidas", "price": 1600.0, "stockInit": 10, "cost": 1369.9, "notes": "", "row": 33}, {"code": "P-030", "name": "Alimento Beethoven Perro", "category": "Mascotas", "price": 2000.0, "stockInit": 10, "cost": 1350.0, "notes": "", "row": 34}, {"code": "P-031", "name": "Alimento Sabrosito Gato", "category": "Mascotas", "price": 3500.0, "stockInit": 10, "cost": 2866.66, "notes": "", "row": 35}, {"code": "P-032", "name": "Alimento Cat Chow / Gato", "category": "Mascotas", "price": 3500.0, "stockInit": 10, "cost": 2866.66, "notes": "", "row": 36}, {"code": "P-033", "name": "Alimento Sabrosito Perro", "category": "Mascotas", "price": 3000.0, "stockInit": 10, "cost": 2350.0, "notes": "", "row": 37}, {"code": "P-034", "name": "Pepsi 500cc Botella", "category": "Bebidas", "price": 1700.0, "stockInit": 10, "cost": 1269.9, "notes": "", "row": 38}, {"code": "P-035", "name": "Pepsi 354cc Lata", "category": "Bebidas", "price": 1500.0, "stockInit": 10, "cost": 1149.9, "notes": "", "row": 39}, {"code": "P-036", "name": "Gea Morcera / Gex 40x85", "category": "Almacén / Varios", "price": 2500.0, "stockInit": 10, "cost": null, "notes": "Texto poco legible, verificar", "row": 40}, {"code": "P-037", "name": "Gongys trenza", "category": "Kiosco / Golosinas", "price": 4500.0, "stockInit": 10, "cost": null, "notes": "", "row": 41}, {"code": "P-038", "name": "Gongys corazón", "category": "Kiosco / Golosinas", "price": 4500.0, "stockInit": 10, "cost": null, "notes": "", "row": 42}, {"code": "P-039", "name": "Fruta 3 jugo polvo", "category": "Bebidas / Polvos", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 43}, {"code": "P-040", "name": "Amanecer velas", "category": "Bazar / Varios", "price": 3000.0, "stockInit": 10, "cost": null, "notes": "", "row": 44}, {"code": "P-041", "name": "Sweety servilletas", "category": "Limpieza y Bazar", "price": 3000.0, "stockInit": 10, "cost": null, "notes": "", "row": 45}, {"code": "P-042", "name": "Porta Bialcohol", "category": "Limpieza / Higiene", "price": 2700.0, "stockInit": 10, "cost": null, "notes": "", "row": 46}, {"code": "P-043", "name": "Fragata fósforos", "category": "Bazar / Varios", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 47}, {"code": "P-044", "name": "Magi encendedor transp.", "category": "Bazar / Varios", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 48}, {"code": "P-045", "name": "Party globos", "category": "Cotillón / Bazar", "price": 3100.0, "stockInit": 10, "cost": null, "notes": "", "row": 49}, {"code": "P-046", "name": "Bombuchas globos", "category": "Cotillón / Bazar", "price": 3700.0, "stockInit": 10, "cost": 1494.87, "notes": "", "row": 50}, {"code": "P-047", "name": "Budín Supry", "category": "Almacén", "price": 3500.0, "stockInit": 10, "cost": 1350.0, "notes": "", "row": 51}, {"code": "P-048", "name": "Fideos Favorita", "category": "Almacén", "price": 1500.0, "stockInit": 10, "cost": 1152.2, "notes": "", "row": 52}, {"code": "P-049", "name": "Sal gruesa", "category": "Almacén", "price": 7500.0, "stockInit": 10, "cost": 2994.16, "notes": "Verificar si es bulto/paquete", "row": 53}, {"code": "P-050", "name": "Sal fina", "category": "Almacén", "price": 6500.0, "stockInit": 10, "cost": 1856.52, "notes": "Verificar si es bulto/paquete", "row": 54}, {"code": "P-051", "name": "Pilas AAA (pack)", "category": "Bazar / Varios", "price": 2600.0, "stockInit": 10, "cost": 3025.77, "notes": "Pack $2.600 / unidad $1.000", "row": 55}, {"code": "P-052", "name": "Pilas AAA (unidad)", "category": "Bazar / Varios", "price": 1000.0, "stockInit": 10, "cost": null, "notes": "Por unidad", "row": 56}, {"code": "P-053", "name": "Jabón Plusbelle", "category": "Higiene y Perfumería", "price": 5000.0, "stockInit": 10, "cost": 2198.29, "notes": "", "row": 57}, {"code": "P-054", "name": "Papel Higiénico Elite", "category": "Higiene y Perfumería", "price": null, "stockInit": 10, "cost": 3333.55, "notes": "Sin precio anotado", "row": 58}, {"code": "P-055", "name": "Yerba Chamigo", "category": "Almacén", "price": null, "stockInit": 10, "cost": 3084.28, "notes": "Sin precio anotado", "row": 59}, {"code": "P-056", "name": "Yerba Piporé", "category": "Almacén", "price": null, "stockInit": 10, "cost": 2937.82, "notes": "Sin precio anotado", "row": 60}, {"code": "P-057", "name": "Yerba Piporé suave", "category": "Almacén", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 61}, {"code": "P-058", "name": "Levite", "category": "Bebidas", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 62}, {"code": "P-059", "name": "Cepillo Colgate", "category": "Higiene y Perfumería", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 63}, {"code": "P-060", "name": "Gaseosa Pepsi 1.5L", "category": "Bebidas", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 64}, {"code": "P-061", "name": "Toallitas Lina", "category": "Higiene y Perfumería", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 65}, {"code": "P-062", "name": "Pañal Huggies", "category": "Higiene y Perfumería", "price": null, "stockInit": 10, "cost": 21450.74, "notes": "Sin precio anotado", "row": 66}, {"code": "P-063", "name": "Yerba Taragüi", "category": "Almacén", "price": null, "stockInit": 10, "cost": 3500.0, "notes": "Sin precio anotado", "row": 67}, {"code": "P-064", "name": "Gaseosa Sprite (grande)", "category": "Bebidas", "price": 6500.0, "stockInit": 10, "cost": null, "notes": "Verificar tamaño", "row": 68}, {"code": "P-065", "name": "Gaseosa Coca Cola (grande)", "category": "Bebidas", "price": 6500.0, "stockInit": 10, "cost": null, "notes": "Verificar tamaño", "row": 69}, {"code": "P-066", "name": "Misky choco N 50gr", "category": "Kiosco / Golosinas", "price": 2500.0, "stockInit": 10, "cost": null, "notes": "", "row": 70}, {"code": "P-067", "name": "Misky gomitas", "category": "Kiosco / Golosinas", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 71}, {"code": "P-068", "name": "Alka pastilla", "category": "Kiosco / Golosinas", "price": 500.0, "stockInit": 10, "cost": null, "notes": "Por unidad", "row": 72}, {"code": "P-069", "name": "Arcor jugo polvo", "category": "Bebidas / Polvos", "price": 1000.0, "stockInit": 10, "cost": null, "notes": "Por unidad", "row": 73}, {"code": "P-070", "name": "9 de Oro bizcochos", "category": "Kiosco / Galletitas", "price": 1800.0, "stockInit": 10, "cost": null, "notes": "", "row": 74}, {"code": "P-071", "name": "Panettone Baúl / mini", "category": "Almacén", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 75}, {"code": "P-072", "name": "Sedal acondicionador (hoja 4)", "category": "Higiene y Perfumería", "price": null, "stockInit": 10, "cost": null, "notes": "Ver Sedal 190ml ($3.000)", "row": 76}, {"code": "P-073", "name": "Tang jugo polvo", "category": "Bebidas / Polvos", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 77}, {"code": "P-074", "name": "Menoyo vinagre", "category": "Almacén", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 78}, {"code": "P-075", "name": "Fachitas coronitas", "category": "Kiosco / Galletitas", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 79}, {"code": "P-076", "name": "Fachitas coco", "category": "Kiosco / Galletitas", "price": 1500.0, "stockInit": 10, "cost": null, "notes": "", "row": 80}, {"code": "P-077", "name": "Fachitas golden", "category": "Kiosco / Galletitas", "price": 1500.0, "stockInit": 10, "cost": null, "notes": "", "row": 81}, {"code": "P-078", "name": "Válido Budinchis", "category": "Kiosco / Galletitas", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 82}, {"code": "P-079", "name": "Válido Budinchis marmolado", "category": "Kiosco / Galletitas", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 83}, {"code": "P-080", "name": "Válido pepas", "category": "Kiosco / Galletitas", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 84}, {"code": "P-081", "name": "Válido budín limón", "category": "Kiosco / Galletitas", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 85}, {"code": "P-082", "name": "Cunana coco rallado", "category": "Almacén", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 86}, {"code": "P-083", "name": "Reina mora", "category": "Kiosco / Varios", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 87}, {"code": "P-084", "name": "King maní", "category": "Kiosco / Snacks", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 88}, {"code": "P-085", "name": "Barra de cereal FelFort", "category": "Kiosco / Golosinas", "price": 2200.0, "stockInit": 10, "cost": null, "notes": "", "row": 89}, {"code": "P-086", "name": "Tapa Pascualina H. Okey", "category": "Almacén / Refrigerados", "price": 1600.0, "stockInit": 10, "cost": null, "notes": "", "row": 90}, {"code": "P-087", "name": "Té Rosamonte 25 saquitos", "category": "Almacén", "price": 1200.0, "stockInit": 10, "cost": null, "notes": "", "row": 91}, {"code": "P-088", "name": "Puré de tomate Okey 520gr", "category": "Almacén", "price": 1000.0, "stockInit": 10, "cost": 899.0, "notes": "", "row": 92}, {"code": "P-089", "name": "Tomate triturado Okey 900gr", "category": "Almacén", "price": 2700.0, "stockInit": 10, "cost": null, "notes": "", "row": 93}, {"code": "P-090", "name": "Vainillas Pozo 80gr", "category": "Almacén / Galletitas", "price": 1300.0, "stockInit": 10, "cost": null, "notes": "", "row": 94}, {"code": "P-091", "name": "Mate cocido La Tranquera", "category": "Almacén", "price": 1300.0, "stockInit": 10, "cost": null, "notes": "", "row": 95}, {"code": "P-092", "name": "Ñoquis Okey de Papa 500gr", "category": "Almacén / Pastas", "price": 2500.0, "stockInit": 10, "cost": null, "notes": "", "row": 96}, {"code": "P-093", "name": "Alfajor Guaymallén Blanco Triple", "category": "Kiosco / Golosinas", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 97}, {"code": "P-094", "name": "Alfajor Guaymallén Blanco Simple", "category": "Kiosco / Golosinas", "price": 600.0, "stockInit": 10, "cost": null, "notes": "Por unidad", "row": 98}, {"code": "P-095", "name": "Alfajor Guaymallén Negro Triple", "category": "Kiosco / Golosinas", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 99}, {"code": "P-096", "name": "Alfajor Guaymallén Negro Simple", "category": "Kiosco / Golosinas", "price": 600.0, "stockInit": 10, "cost": null, "notes": "Por unidad", "row": 100}, {"code": "P-097", "name": "Alfajor ATR", "category": "Kiosco / Golosinas", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 101}, {"code": "P-098", "name": "Alfajor Jorgito", "category": "Kiosco / Golosinas", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 102}, {"code": "P-099", "name": "Alfajor Fantoche Esp.", "category": "Kiosco / Golosinas", "price": 2000.0, "stockInit": 10, "cost": null, "notes": "Especial $2.000 / común $1.000", "row": 103}, {"code": "P-100", "name": "Caramelo Alka", "category": "Kiosco / Golosinas", "price": null, "stockInit": 10, "cost": null, "notes": "Sin precio anotado", "row": 104}, {"code": "P-101", "name": "Galletita Maná", "category": "Kiosco / Galletitas", "price": 1100.0, "stockInit": 10, "cost": null, "notes": "", "row": 105}, {"code": "P-102", "name": "Lía surtido", "category": "Kiosco / Galletitas", "price": 2800.0, "stockInit": 10, "cost": null, "notes": "", "row": 106}, {"code": "P-103", "name": "Eccole pegamento", "category": "Ferretería / Librería", "price": 8000.0, "stockInit": 10, "cost": null, "notes": "", "row": 107}, {"code": "P-104", "name": "La Gotita", "category": "Ferretería / Librería", "price": 3700.0, "stockInit": 10, "cost": null, "notes": "", "row": 108}, {"code": "P-105", "name": "Poxiran", "category": "Ferretería / Librería", "price": 6000.0, "stockInit": 10, "cost": null, "notes": "", "row": 109}, {"code": "P-106", "name": "Unipox", "category": "Ferretería / Librería", "price": 3500.0, "stockInit": 10, "cost": null, "notes": "", "row": 110}, {"code": "P-107", "name": "Fastix", "category": "Ferretería / Librería", "price": 8200.0, "stockInit": 10, "cost": null, "notes": "", "row": 111}, {"code": "P-108", "name": "Pelota de Básquet N°7 Hanzel", "category": "Juguetería / Deportes", "price": 13500.0, "stockInit": 10, "cost": null, "notes": "", "row": 112}, {"code": "P-109", "name": "Pelota de Fútbol N°5", "category": "Juguetería / Deportes", "price": 13700.0, "stockInit": 10, "cost": null, "notes": "", "row": 113}, {"code": "P-110", "name": "Picada Congelada Swift 500gr", "category": "Congelados", "price": 8500.0, "stockInit": 10, "cost": null, "notes": "", "row": 114}, {"code": "P-111", "name": "Polenta del Campo 500gr", "category": "Almacén", "price": 800.0, "stockInit": 10, "cost": null, "notes": "", "row": 115}, {"code": "P-112", "name": "Protector diario Calipso 20u.", "category": "Higiene y Perfumería", "price": 1100.0, "stockInit": 10, "cost": null, "notes": "", "row": 116}, {"code": "P-113", "name": "Ravioles Okey PyV 500gr", "category": "Almacén / Pastas", "price": 3700.0, "stockInit": 10, "cost": null, "notes": "", "row": 117}, {"code": "P-114", "name": "Ravioles Villa Adri RyQ 520gr", "category": "Almacén / Pastas", "price": 3500.0, "stockInit": 10, "cost": null, "notes": "", "row": 118}, {"code": "P-115", "name": "Rollo de Cocina Okey Plus x 3u. (chico)", "category": "Limpieza y Bazar", "price": 1500.0, "stockInit": 10, "cost": null, "notes": "Hoja dice $1.500 / $4.800", "row": 119}, {"code": "P-116", "name": "Rollo de Cocina Okey Plus x 3u. (grande)", "category": "Limpieza y Bazar", "price": 4800.0, "stockInit": 10, "cost": null, "notes": "Verificar variante", "row": 120}, {"code": "P-117", "name": "Rollo de Cocina Okey Plus 1x200", "category": "Limpieza y Bazar", "price": 3200.0, "stockInit": 10, "cost": null, "notes": "", "row": 121}, {"code": "P-118", "name": "Salsa Barbacoa Natura 250gr", "category": "Almacén", "price": 2000.0, "stockInit": 10, "cost": null, "notes": "", "row": 122}, {"code": "P-119", "name": "Shampoo Polyana 900ml", "category": "Higiene y Perfumería", "price": 2700.0, "stockInit": 10, "cost": null, "notes": "", "row": 123}, {"code": "P-120", "name": "Toalla femenina Doncella 8u.", "category": "Higiene y Perfumería", "price": 1000.0, "stockInit": 10, "cost": null, "notes": "", "row": 124}, {"code": "P-121", "name": "Talco Algabo talquera 200gr", "category": "Higiene y Perfumería", "price": 3500.0, "stockInit": 10, "cost": null, "notes": "", "row": 125}, {"code": "P-122", "name": "Harina Pureza 0000 1Kg", "category": "Almacén", "price": 1700.0, "stockInit": 10, "cost": null, "notes": "", "row": 126}, {"code": "P-123", "name": "Jabón Líquido Suave 220ml", "category": "Higiene y Perfumería", "price": 1600.0, "stockInit": 10, "cost": null, "notes": "", "row": 127}, {"code": "P-124", "name": "Jabón en Pan 120gr", "category": "Limpieza", "price": 1000.0, "stockInit": 10, "cost": null, "notes": "", "row": 128}, {"code": "P-125", "name": "Jabón Líquido Ala c/ Bicarbonato", "category": "Limpieza", "price": 8000.0, "stockInit": 10, "cost": null, "notes": "", "row": 129}, {"code": "P-126", "name": "Lana de Acero", "category": "Limpieza", "price": 1700.0, "stockInit": 10, "cost": null, "notes": "", "row": 130}, {"code": "P-127", "name": "Lavandina Odex 1L", "category": "Limpieza", "price": 1000.0, "stockInit": 10, "cost": 749.9, "notes": "", "row": 131}, {"code": "P-128", "name": "Leche Angelita", "category": "Lácteos / Almacén", "price": 2500.0, "stockInit": 10, "cost": null, "notes": "", "row": 132}, {"code": "P-129", "name": "Leche Okey", "category": "Lácteos / Almacén", "price": 2800.0, "stockInit": 10, "cost": null, "notes": "", "row": 133}, {"code": "P-130", "name": "Levadura seca Levex", "category": "Almacén", "price": 1100.0, "stockInit": 10, "cost": 1190.0, "notes": "", "row": 134}, {"code": "P-131", "name": "Limpiador de Piso Odex 900ml", "category": "Limpieza", "price": 2000.0, "stockInit": 10, "cost": 1190.0, "notes": "", "row": 135}, {"code": "P-132", "name": "Manteca Okey 200gr", "category": "Lácteos / Almacén", "price": 4500.0, "stockInit": 10, "cost": null, "notes": "", "row": 136}, {"code": "P-133", "name": "Margarina Danica 200gr", "category": "Lácteos / Almacén", "price": 3300.0, "stockInit": 10, "cost": null, "notes": "", "row": 137}, {"code": "P-134", "name": "Mayonesa Cada Día 250gr", "category": "Almacén", "price": 1100.0, "stockInit": 10, "cost": null, "notes": "", "row": 138}, {"code": "P-135", "name": "Mayonesa D'Fiesta 100gr", "category": "Almacén", "price": 700.0, "stockInit": 10, "cost": null, "notes": "", "row": 139}, {"code": "P-136", "name": "Mayonesa Dos Anclas 200gr", "category": "Almacén", "price": 1500.0, "stockInit": 10, "cost": null, "notes": "", "row": 140}, {"code": "P-137", "name": "Mermelada Piacere", "category": "Almacén", "price": 3500.0, "stockInit": 10, "cost": null, "notes": "", "row": 141}, {"code": "P-138", "name": "Mostaza Danica", "category": "Almacén", "price": 1200.0, "stockInit": 10, "cost": null, "notes": "", "row": 142}, {"code": "P-139", "name": "Pan Dulce 400gr", "category": "Almacén", "price": 4500.0, "stockInit": 10, "cost": 2990.0, "notes": "", "row": 143}, {"code": "P-140", "name": "Panzottis Ricota y Queso 520gr", "category": "Almacén / Pastas", "price": 600.0, "stockInit": 10, "cost": null, "notes": "Verificar si es $3.600 o $4.600 en hoja 7", "row": 144}, {"code": "P-141", "name": "Acondicionador Sedal 190ml", "category": "Higiene y Perfumería", "price": 3000.0, "stockInit": 10, "cost": null, "notes": "", "row": 145}, {"code": "P-142", "name": "Jabón Líquido Netic", "category": "Limpieza", "price": 5200.0, "stockInit": 10, "cost": null, "notes": "Hoja 8 dice $5.200", "row": 146}, {"code": "P-143", "name": "Desodorante Dove Roll on Invisible", "category": "Higiene y Perfumería", "price": 3500.0, "stockInit": 10, "cost": null, "notes": "", "row": 147}, {"code": "P-144", "name": "Desodorante Nivea", "category": "Higiene y Perfumería", "price": 5500.0, "stockInit": 10, "cost": null, "notes": "", "row": 148}, {"code": "P-145", "name": "Desodorante Dufour Fem", "category": "Higiene y Perfumería", "price": 4200.0, "stockInit": 10, "cost": null, "notes": "", "row": 149}, {"code": "P-146", "name": "Desodorante Dufour Masc", "category": "Higiene y Perfumería", "price": 4200.0, "stockInit": 10, "cost": null, "notes": "", "row": 150}, {"code": "P-147", "name": "Detergente Odex 500ml", "category": "Limpieza", "price": 2500.0, "stockInit": 10, "cost": null, "notes": "", "row": 151}, {"code": "P-148", "name": "Esponja Acero", "category": "Limpieza", "price": 800.0, "stockInit": 10, "cost": null, "notes": "", "row": 152}, {"code": "P-149", "name": "Endulzante Hileret 200ml", "category": "Almacén", "price": 3700.0, "stockInit": 10, "cost": null, "notes": "", "row": 153}, {"code": "P-150", "name": "Fideos Tallarín Favorita", "category": "Almacén", "price": 1200.0, "stockInit": 10, "cost": 1152.2, "notes": "", "row": 154}, {"code": "P-151", "name": "Fideos Spaghetti Okey", "category": "Almacén", "price": 1000.0, "stockInit": 10, "cost": null, "notes": "", "row": 155}, {"code": "P-152", "name": "Galletitas Mediatarde Clásicas", "category": "Kiosco / Galletitas", "price": 1800.0, "stockInit": 10, "cost": null, "notes": "", "row": 156}, {"code": "P-153", "name": "Galletitas Paseo 5 semillas", "category": "Kiosco / Galletitas", "price": 1400.0, "stockInit": 10, "cost": null, "notes": "", "row": 157}, {"code": "P-154", "name": "Gaseosa Cunnington Cola 2.25L", "category": "Bebidas", "price": 3500.0, "stockInit": 10, "cost": null, "notes": "", "row": 158}, {"code": "P-155", "name": "Gaseosa Manaos Lima 2.25L", "category": "Bebidas", "price": 2500.0, "stockInit": 10, "cost": null, "notes": "", "row": 159}, {"code": "P-156", "name": "Gaseosa Manaos Lima 3L", "category": "Bebidas", "price": 3800.0, "stockInit": 10, "cost": 3590.0, "notes": "", "row": 160}, {"code": "P-157", "name": "Gaseosa Manaos Pomelo B. 3L", "category": "Bebidas", "price": 3800.0, "stockInit": 10, "cost": 3590.0, "notes": "", "row": 161}, {"code": "P-158", "name": "Harina Blancaflor Leudante 1Kg", "category": "Almacén", "price": 3000.0, "stockInit": 10, "cost": null, "notes": "", "row": 162}, {"code": "P-159", "name": "Harina 000 Okey 1Kg", "category": "Almacén", "price": 1000.0, "stockInit": 10, "cost": null, "notes": "", "row": 163}, {"code": "P-160", "name": "Queso Rallado La Quesera", "category": "Almacén", "price": 1300.0, "stockInit": 10, "cost": null, "notes": "", "row": 164}, {"code": "P-161", "name": "Aceite Okey Mezcla", "category": "Almacén", "price": 3300.0, "stockInit": 10, "cost": null, "notes": "", "row": 165}, {"code": "P-162", "name": "Brio Manzana", "category": "Bebidas", "price": 2500.0, "stockInit": 10, "cost": null, "notes": "", "row": 166}, {"code": "P-163", "name": "Brio Naranja", "category": "Bebidas", "price": 2500.0, "stockInit": 10, "cost": null, "notes": "", "row": 167}, {"code": "P-164", "name": "Brio Pomelo", "category": "Bebidas", "price": 2500.0, "stockInit": 10, "cost": null, "notes": "", "row": 168}, {"code": "P-165", "name": "Algodón Estrella 75gr", "category": "Higiene y Perfumería", "price": 1500.0, "stockInit": 10, "cost": null, "notes": "", "row": 169}, {"code": "P-166", "name": "Arroz Okey", "category": "Almacén", "price": 1800.0, "stockInit": 10, "cost": null, "notes": "", "row": 170}, {"code": "P-167", "name": "Arvejas Okey", "category": "Almacén", "price": 800.0, "stockInit": 10, "cost": null, "notes": "", "row": 171}, {"code": "P-168", "name": "Avión Price (juguete)", "category": "Juguetería / Deportes", "price": 12000.0, "stockInit": 10, "cost": null, "notes": "", "row": 172}, {"code": "P-169", "name": "Azúcar Ledesma", "category": "Almacén", "price": 2000.0, "stockInit": 10, "cost": null, "notes": "Hoja 9 dice $1.800 / $2.000", "row": 173}, {"code": "P-170", "name": "Azúcar común", "category": "Almacén", "price": 1800.0, "stockInit": 10, "cost": null, "notes": "Hoja 10 lista Azúcar $1.800", "row": 174}, {"code": "P-171", "name": "Bizcochuelo Mamá Cocina Vainilla", "category": "Almacén", "price": 3700.0, "stockInit": 10, "cost": null, "notes": "", "row": 175}, {"code": "P-172", "name": "Café Cabrales 1Kg", "category": "Almacén", "price": null, "stockInit": 10, "cost": null, "notes": "Tachado en hoja 10 ($6.000), sin precio en hoja 9", "row": 176}, {"code": "P-173", "name": "Caldo Knorr Carne 12 cubitos", "category": "Almacén", "price": 3500.0, "stockInit": 10, "cost": null, "notes": "", "row": 177}, {"code": "P-174", "name": "Caldo Maggi x 2u. Gallina y Verdura", "category": "Almacén", "price": 500.0, "stockInit": 10, "cost": null, "notes": "", "row": 178}, {"code": "P-175", "name": "Camión Volcador (juguete)", "category": "Juguetería / Deportes", "price": 12000.0, "stockInit": 10, "cost": null, "notes": "", "row": 179}, {"code": "P-176", "name": "Capellettis Okey Pollo y Espinaca", "category": "Almacén / Pastas", "price": 3500.0, "stockInit": 10, "cost": null, "notes": "", "row": 180}, {"code": "P-177", "name": "Salsa Cheddar Danica", "category": "Almacén", "price": 2000.0, "stockInit": 10, "cost": null, "notes": "", "row": 181}, {"code": "P-178", "name": "Acondicionador Polyana 900ml", "category": "Higiene y Perfumería", "price": 2700.0, "stockInit": 10, "cost": null, "notes": "", "row": 182}];
+
+    const LS_KEYS = {
+      products: "pos_negocio_products_v2",
+      sales: "pos_negocio_sales_v2",
+      cfg: "pos_negocio_gs_cfg_v2"
+    };
+
+    let products = JSON.parse(localStorage.getItem(LS_KEYS.products) || "null") || DEFAULT_PRODUCTS;
+    let sales = JSON.parse(localStorage.getItem(LS_KEYS.sales) || "[]");
+    let gsConfig = JSON.parse(localStorage.getItem(LS_KEYS.cfg) || "null") || {
+      clientId: "",
+      sheetId: "",
+      invTab: "Inventario y Buscador",
+      salesTab: "Registro de Ventas"
+    };
+    let cart = [];
+    let accessToken = null;
+    let tokenClient = null;
+
+    function fmtARS(n) {
+      if (n === null || n === undefined || n === "" || isNaN(n)) return "—";
+      return "$ " + Number(n).toLocaleString("es-AR", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    }
+
+    function extractSheetId(val) {
+      if (!val) return "";
+      const m = val.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+      return m ? m[1] : val.trim();
+    }
+
+    function persist() {
+      localStorage.setItem(LS_KEYS.products, JSON.stringify(products));
+      localStorage.setItem(LS_KEYS.sales, JSON.stringify(sales));
+      localStorage.setItem(LS_KEYS.cfg, JSON.stringify(gsConfig));
+    }
+
+    function switchTab(tab) {
+      document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
+      document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
+      document.getElementById("view-" + tab).classList.add("active");
+      document.querySelector(`nav button[data-tab="${tab}"]`).classList.add("active");
+    }
+
+    function getSoldCount(name) {
+      return sales
+        .filter(s => s.product === name && s.status === "Vendido")
+        .reduce((sum, s) => sum + Number(s.qty || 0), 0);
+    }
+
+    function populateCategories() {
+      const sel = document.getElementById("posCat");
+      const cur = sel.value;
+      const cats = [...new Set(products.map(p => p.category))].sort();
+      sel.innerHTML = '<option value="">Todas las categorías</option>' +
+        cats.map(c => `<option value="${c}">${c}</option>`).join("");
+      sel.value = cur;
+    }
+
+    function renderPosGrid() {
+      const q = document.getElementById("posSearch").value.trim().toLowerCase();
+      const cat = document.getElementById("posCat").value;
+      const filtered = products.filter(p => {
+        const matchQ = !q || p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q) || p.category.toLowerCase().includes(q);
+        const matchC = !cat || p.category === cat;
+        return matchQ && matchC;
+      });
+      const grid = document.getElementById("posGrid");
+      if (!filtered.length) {
+        grid.innerHTML = '<p style="color:var(--muted); font-size:13px;">No se encontraron productos.</p>';
+        return;
+      }
+      grid.innerHTML = filtered.map(p => {
+        const stock = (Number(p.stockInit) || 0) - getSoldCount(p.name);
+        const pillCls = stock <= 0 ? "pill-out" : stock <= 3 ? "pill-low" : "pill-ok";
+        const pillTxt = stock <= 0 ? "Sin stock" : `Stock: ${stock}`;
+        return `
+          <div class="prod-item" onclick="addToCart('${p.code}')">
+            <div>
+              <div class="prod-name">${p.name}</div>
+              <div class="prod-meta">${p.code} · ${p.category}</div>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="prod-price">${p.price !== null ? fmtARS(p.price) : "Sin precio"}</span>
+              <span class="pill ${pillCls}">${pillTxt}</span>
+            </div>
+          </div>`;
+      }).join("");
+    }
+
+    function addToCart(code) {
+      const prod = products.find(p => p.code === code);
+      if (!prod) return;
+      const existing = cart.find(i => i.code === code);
+      if (existing) {
+        existing.qty += 1;
+      } else {
+        cart.push({ code: prod.code, name: prod.name, price: Number(prod.price) || 0, qty: 1 });
+      }
+      renderCart();
+    }
+
+    function changeQty(code, delta) {
+      const item = cart.find(i => i.code === code);
+      if (!item) return;
+      item.qty += delta;
+      if (item.qty <= 0) cart = cart.filter(i => i.code !== code);
+      renderCart();
+    }
+
+    function clearCart() {
+      cart = [];
+      renderCart();
+    }
+
+    function renderCart() {
+      const el = document.getElementById("cartItems");
+      if (!cart.length) {
+        el.innerHTML = '<p style="color:var(--muted); font-size:13px;">Tocá un producto para agregarlo.</p>';
+        document.getElementById("cartTotal").textContent = "$ 0";
+        return;
+      }
+      let total = 0;
+      el.innerHTML = cart.map(item => {
+        const sub = item.price * item.qty;
+        total += sub;
+        return `
+          <div class="cart-row">
+            <div style="flex:1;">
+              <div style="font-weight:600; font-size:13px;">${item.name}</div>
+              <div style="font-size:11px; color:var(--muted);">${fmtARS(item.price)} c/u</div>
+            </div>
+            <div class="qty-ctrl">
+              <button onclick="changeQty('${item.code}', -1)">−</button>
+              <span style="min-width:20px; text-align:center; font-weight:700;">${item.qty}</span>
+              <button onclick="changeQty('${item.code}', 1)">+</button>
+            </div>
+            <div style="min-width:74px; text-align:right; font-weight:700; font-size:13px;">${fmtARS(sub)}</div>
+          </div>`;
+      }).join("");
+      document.getElementById("cartTotal").textContent = fmtARS(total);
+    }
+
+    async function confirmSale() {
+      if (!cart.length) return showMsg("posMsg", "Agregá al menos un producto.", "err");
+      const today = new Date().toLocaleDateString("es-AR");
+      const pay = document.getElementById("payMethod").value;
+      const note = document.getElementById("saleNote").value.trim();
+
+      const newEntries = cart.map(item => ({
+        id: Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+        date: today,
+        code: item.code,
+        product: item.name,
+        price: item.price,
+        qty: item.qty,
+        total: item.price * item.qty,
+        pay,
+        status: "Vendido",
+        note,
+        synced: false
+      }));
+
+      sales.unshift(...newEntries);
+      cart = [];
+      document.getElementById("saleNote").value = "";
+      persist();
+      renderAll();
+
+      if (accessToken && gsConfig.sheetId) {
+        try {
+          await pushSalesToSheet(newEntries);
+          newEntries.forEach(e => e.synced = true);
+          persist();
+          renderSalesTable();
+          showMsg("posMsg", "Venta registrada y sincronizada con Google Sheets.", "ok");
+        } catch (err) {
+          showMsg("posMsg", "Venta guardada localmente. Error al subir a Sheets: " + err.message, "err");
+        }
+      } else {
+        showMsg("posMsg", "Venta guardada en localStorage (conectá Google Sheets para sincronizar).", "info");
+      }
+    }
+
+    function undoSale(id) {
+      sales = sales.filter(s => s.id !== id);
+      persist();
+      renderAll();
+    }
+
+    function renderSalesTable() {
+      document.getElementById("salesCount").textContent = sales.length;
+      const body = document.getElementById("salesBody");
+      if (!sales.length) {
+        body.innerHTML = '<tr><td colspan="10" style="text-align:center; color:var(--muted);">No hay ventas registradas todavía.</td></tr>';
+        return;
+      }
+      body.innerHTML = sales.map(s => `
+        <tr>
+          <td>${s.date}</td>
+          <td>${s.code}</td>
+          <td>${s.product}</td>
+          <td>${fmtARS(s.price)}</td>
+          <td>${s.qty}</td>
+          <td><strong>${fmtARS(s.total)}</strong></td>
+          <td>${s.pay}</td>
+          <td><span class="pill pill-ok">${s.status}</span></td>
+          <td>${s.synced ? "Sí" : "Local"}</td>
+          <td><button class="btn btn-danger btn-sm" onclick="undoSale('${s.id}')">Anular</button></td>
+        </tr>`).join("");
+    }
+
+    function renderInvTable() {
+      document.getElementById("invCount").textContent = products.length;
+      const q = (document.getElementById("invSearch").value || "").trim().toLowerCase();
+      const rows = products.filter(p => !q || p.name.toLowerCase().includes(q) || p.code.toLowerCase().includes(q) || p.category.toLowerCase().includes(q));
+      document.getElementById("invBody").innerHTML = rows.map(p => {
+        const sold = getSoldCount(p.name);
+        const curr = (Number(p.stockInit) || 0) - sold;
+        const pillCls = curr <= 0 ? "pill-out" : curr <= 3 ? "pill-low" : "pill-ok";
+        const statTxt = curr <= 0 ? "Sin Stock" : curr <= 3 ? "Bajo Stock" : "OK";
+        return `
+          <tr>
+            <td>${p.code}</td>
+            <td><strong>${p.name}</strong></td>
+            <td>${p.category}</td>
+            <td>${fmtARS(p.price)}</td>
+            <td>${fmtARS(p.cost)}</td>
+            <td>${p.stockInit}</td>
+            <td>${sold}</td>
+            <td><strong>${curr}</strong></td>
+            <td><span class="pill ${pillCls}">${statTxt}</span></td>
+          </tr>`;
+      }).join("");
+    }
+
+    function renderAll() {
+      populateCategories();
+      renderPosGrid();
+      renderCart();
+      renderSalesTable();
+      renderInvTable();
+      updateConnBadge();
+    }
+
+    function showMsg(elId, text, type) {
+      const el = document.getElementById(elId);
+      el.innerHTML = `<div class="status-msg msg-${type}">${text}</div>`;
+    }
+
+    function updateConnBadge() {
+      const badge = document.getElementById("connBadge");
+      const txt = document.getElementById("connText");
+      if (accessToken && gsConfig.sheetId) {
+        badge.className = "conn-badge conn-on";
+        txt.textContent = "Conectado a Google Sheets";
+      } else if (gsConfig.sheetId && gsConfig.clientId) {
+        badge.className = "conn-badge conn-off";
+        txt.textContent = "Configurado (clic para autorizar)";
+      } else {
+        badge.className = "conn-badge conn-off";
+        txt.textContent = "Sin conectar a Google Sheets";
+      }
+    }
+
+    function loadConfigForm() {
+      document.getElementById("gsClientId").value = gsConfig.clientId || "";
+      document.getElementById("gsSheetUrl").value = gsConfig.sheetId || "";
+      document.getElementById("gsInvTab").value = gsConfig.invTab || "Inventario y Buscador";
+      document.getElementById("gsSalesTab").value = gsConfig.salesTab || "Registro de Ventas";
+    }
+
+    function saveSheetsConfig() {
+      gsConfig.clientId = document.getElementById("gsClientId").value.trim();
+      gsConfig.sheetId = extractSheetId(document.getElementById("gsSheetUrl").value);
+      gsConfig.invTab = document.getElementById("gsInvTab").value.trim() || "Inventario y Buscador";
+      gsConfig.salesTab = document.getElementById("gsSalesTab").value.trim() || "Registro de Ventas";
+      persist();
+      updateConnBadge();
+      showMsg("sheetsMsg", "Configuración guardada en localStorage.", "ok");
+    }
+
+    function authorizeGoogle() {
+      saveSheetsConfig();
+      if (!gsConfig.clientId || !gsConfig.sheetId) {
+        return showMsg("sheetsMsg", "Completá el Client ID y la URL/ID de tu Google Sheet.", "err");
+      }
+      if (!window.google || !google.accounts || !google.accounts.oauth2) {
+        return showMsg("sheetsMsg", "No se pudo cargar Google Identity Services. Verificá tu conexión a internet.", "err");
+      }
+      tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: gsConfig.clientId,
+        scope: "https://www.googleapis.com/auth/spreadsheets",
+        callback: async (resp) => {
+          if (resp.error) {
+            return showMsg("sheetsMsg", "Error de autorización: " + resp.error, "err");
+          }
+          accessToken = resp.access_token;
+          updateConnBadge();
+          showMsg("sheetsMsg", "Autorización exitosa. Sincronizando datos...", "ok");
+          await syncFromSheets();
+        }
+      });
+      tokenClient.requestAccessToken({ prompt: "consent" });
+    }
+
+    function disconnectGoogle() {
+      accessToken = null;
+      updateConnBadge();
+      showMsg("sheetsMsg", "Sesión desconectada. Tus datos siguen guardados en localStorage.", "info");
+    }
+
+    async function sheetsFetch(url, opts = {}) {
+      if (!accessToken) throw new Error("Primero autorizá con Google.");
+      const res = await fetch(url, {
+        ...opts,
+        headers: {
+          "Authorization": "Bearer " + accessToken,
+          "Content-Type": "application/json",
+          ...(opts.headers || {})
+        }
+      });
+      if (!res.ok) {
+        const txt = await res.text();
+        throw new Error(`HTTP ${res.status}: ${txt.slice(0, 180)}`);
+      }
+      return res.json();
+    }
+
+    async function syncFromSheets() {
+      try {
+        if (!accessToken) return showMsg("sheetsMsg", "Hacé clic en 'Autorizar con Google' primero.", "err");
+        const range = encodeURIComponent(`'${gsConfig.invTab}'!A5:J500`);
+        const data = await sheetsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${gsConfig.sheetId}/values/${range}`);
+        const rows = data.values || [];
+        if (rows.length) {
+          products = rows.filter(r => r[1]).map((r, idx) => ({
+            code: r[0] || `P-${String(idx + 1).padStart(3, "0")}`,
+            name: r[1],
+            category: r[2] || "General",
+            price: parseNum(r[3]),
+            stockInit: parseNum(r[4]) || 0,
+            notes: r[8] || "",
+            cost: parseNum(r[9]),
+            row: idx + 5
+          }));
+        }
+        persist();
+        renderAll();
+        showMsg("sheetsMsg", `Sincronizado correctamente: ${products.length} productos cargados en localStorage.`, "ok");
+      } catch (err) {
+        showMsg("sheetsMsg", "Error al sincronizar: " + err.message, "err");
+      }
+    }
+
+    function parseNum(v) {
+      if (v === undefined || v === null || v === "") return null;
+      const n = Number(String(v).replace(/[^0-9.,-]/g, "").replace(/\./g, "").replace(",", "."));
+      return isNaN(n) ? null : n;
+    }
+
+    async function pushSalesToSheet(entries) {
+      const range = encodeURIComponent(`'${gsConfig.salesTab}'!A5:I5`);
+      const values = entries.map(e => [e.date, e.code, e.product, e.price, e.qty, e.total, e.pay, e.status, e.note]);
+      await sheetsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${gsConfig.sheetId}/values/${range}:append?valueInputOption=USER_ENTERED`, {
+        method: "POST",
+        body: JSON.stringify({ values })
+      });
+    }
+
+    function exportSalesCSV() {
+      const hdr = ["Fecha", "Código", "Producto", "Precio Unit.", "Cantidad", "Total", "Medio de Pago", "Estado", "Nota"];
+      const lines = [hdr.join(",")].concat(sales.map(s => [s.date, s.code, `"${s.product}"`, s.price, s.qty, s.total, s.pay, s.status, `"${s.note || ""}"`].join(",")));
+      downloadCSV("registro_ventas.csv", lines.join("\n"));
+    }
+
+    function exportInvCSV() {
+      const hdr = ["Código", "Producto", "Categoría", "Precio Venta", "Costo Unit.", "Stock Inicial", "Vendidos", "Stock Actual"];
+      const lines = [hdr.join(",")].concat(products.map(p => {
+        const sold = getSoldCount(p.name);
+        return [p.code, `"${p.name}"`, `"${p.category}"`, p.price ?? "", p.cost ?? "", p.stockInit, sold, p.stockInit - sold].join(",");
+      }));
+      downloadCSV("inventario.csv", lines.join("\n"));
+    }
+
+    function downloadCSV(name, content) {
+      const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      a.click();
+    }
+
+    function initOriginHelper() {
+      const el = document.getElementById("currentOrigin");
+      if (el) {
+        el.textContent = window.location.origin === "null" ? "Subí a GitHub Pages para tener un origen HTTPS" : window.location.origin;
+      }
+    }
+    function copyOrigin() {
+      const origin = window.location.origin;
+      if (!origin || origin === "null") return showMsg("sheetsMsg", "Abrí la app desde GitHub Pages para copiar su URL de origen.", "info");
+      navigator.clipboard?.writeText(origin);
+      showMsg("sheetsMsg", "Origen copiado: " + origin, "ok");
+    }
+    initOriginHelper();
+    loadConfigForm();
+    renderAll();
+  </script>
+</body>
+</html>
