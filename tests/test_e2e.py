@@ -367,25 +367,39 @@ class POSE2ETests(unittest.TestCase):
         res = self.js("""({
             nNull: parseNum(null),
             nEmpty: parseNum(""),
+            nSpace: parseNum("   "),
             nUndef: parseNum(undefined),
             nInt: parseNum("42"),
             nDotDec: parseNum("1.25"),
+            nZeroDec3: parseNum("0.250"),
+            nLongDec: parseNum("1234.567"),
             nNegDot: parseNum("-3.5"),
+            nARThousands: parseNum("2.000"),
+            nARMillions: parseNum("1.250.000"),
+            nNegThousands: parseNum("-15.500"),
             nARS: parseNum("$ 1.500,50"),
             nARSInt: parseNum("1.500,00"),
             nCommaDec: parseNum("0,75"),
-            nNum: parseNum(123.45)
+            nNum: parseNum(123.45),
+            nNumInt: parseNum(2000)
         })""")
         self.assertIsNone(res["nNull"])
         self.assertIsNone(res["nEmpty"])
+        self.assertIsNone(res["nSpace"])
         self.assertIsNone(res["nUndef"])
         self.assertEqual(res["nInt"], 42)
         self.assertEqual(res["nDotDec"], 1.25)
+        self.assertEqual(res["nZeroDec3"], 0.25)
+        self.assertEqual(res["nLongDec"], 1234.567)
         self.assertEqual(res["nNegDot"], -3.5)
+        self.assertEqual(res["nARThousands"], 2000)
+        self.assertEqual(res["nARMillions"], 1250000)
+        self.assertEqual(res["nNegThousands"], -15500)
         self.assertEqual(res["nARS"], 1500.5)
         self.assertEqual(res["nARSInt"], 1500)
         self.assertEqual(res["nCommaDec"], 0.75)
         self.assertEqual(res["nNum"], 123.45)
+        self.assertEqual(res["nNumInt"], 2000)
 
     def test_extract_sheet_id(self):
         res = self.js("""({
@@ -601,7 +615,7 @@ class POSE2ETests(unittest.TestCase):
             document.getElementById("npName").value = "Fideos 500g";
             document.getElementById("npPrice").value = "1100";
             document.getElementById("npCost").value = "700";
-            document.getElementById("npStock").value = "12.5";
+            document.getElementById("npStock").value = "12,5";
             document.getElementById("npUnit").value = "kg";
             await addProduct();
         })()""")
@@ -943,8 +957,8 @@ class POSE2ETests(unittest.TestCase):
                         ok: true,
                         json: {
                             values: [
-                                ["P-001", "Pan casero", "Panadería", "2.000,00", "5", "", "", "", "", "1.100,00", ""],
-                                ["P-001", "Gaseosa", "Bebidas", "1.500,00", "8", "", "", "", "", "900", "u"],
+                                ["P-001", "Pan casero", "Panadería", "2.000", "5", "", "", "", "", "1.100", ""],
+                                ["P-001", "Gaseosa", "Bebidas", "1.500", "8", "", "", "", "", "900", "u"],
                                 ["P-004", "", "Ignorar", "100", "1"]
                             ]
                         }
@@ -979,8 +993,10 @@ class POSE2ETests(unittest.TestCase):
         self.assertIn("conn-on", sync_res["badgeCls"])
         # Blank-name row filtered out
         self.assertEqual(len(sync_res["products"]), 2)
-        # "Pan casero" auto-inferred as kg
+        # "Pan casero" auto-inferred as kg and AR thousands parsed correctly
         self.assertEqual(sync_res["products"][0]["unit"], "kg")
+        self.assertEqual(sync_res["products"][0]["price"], 2000)
+        self.assertEqual(sync_res["products"][0]["cost"], 1100)
         # Duplicate P-001 moved to P-002 (n+1) and PUT back to A6
         self.assertEqual(sync_res["products"][1]["code"], "P-002")
         self.assertEqual(len(sync_res["putReqs"]), 1)
@@ -1027,8 +1043,9 @@ class POSE2ETests(unittest.TestCase):
         self.chrome.eval_js("window.__installTestHooks()")
         self.assertEqual(self.js('document.querySelector(".view.active").id'), "view-inv")
 
-        # Invalid tab must not overwrite saved tab or throw an exception
+        # Invalid tab must keep current active view and saved tab intact
         self.js("switchTab('inexistente');")
+        self.assertEqual(self.js('document.querySelector(".view.active").id'), "view-inv")
         self.assertEqual(self.js('sessionStorage.getItem("pos_active_tab_v1")'), "inv")
 
     def test_build_badge_and_parse_hashes_meta(self):

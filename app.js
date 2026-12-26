@@ -95,11 +95,11 @@ function persist() {
 }
 
 function switchTab(tab) {
-  document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
-  document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
   const view = document.getElementById("view-" + tab);
   const btn = document.querySelector(`nav button[data-tab="${tab}"]`);
   if (!view || !btn) return;
+  document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
+  document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
   view.classList.add("active");
   btn.classList.add("active");
   try { sessionStorage.setItem("pos_active_tab_v1", tab); } catch (_) {}
@@ -599,7 +599,13 @@ async function syncFromSheets() {
 
 function parseNum(v) {
   if (v === undefined || v === null || v === "") return null;
+  if (typeof v === "number") return isNaN(v) ? null : v;
   const s = String(v).trim();
+  if (!s) return null;
+  if (/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(s)) {
+    const n = Number(s.replace(/\./g, ""));
+    return isNaN(n) ? null : n;
+  }
   if (/^-?\d+\.\d+$/.test(s) && !s.includes(",")) {
     const n = Number(s);
     return isNaN(n) ? null : n;
