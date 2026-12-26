@@ -15,7 +15,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Ensure Chrome is available
+        run: |
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y chromium-browser
+          fi
+          which google-chrome || which chromium || which chromium-browser
+
+      - name: Run test suite
+        run: python tests/run_tests.py
+
   deploy:
+    needs: test
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -23,6 +46,73 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Update version.json and stamp assets
+        run: |
+          python3 - <<'PY'
+          import datetime
+          import hashlib
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          run_number = os.environ.get("GITHUB_RUN_NUMBER", "0")
+          sha = os.environ.get("GITHUB_SHA", "local")
+          short_sha = sha[:7]
+          version = f"{run_number}-{short_sha}"
+          build_time = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+          def sha256_short(path: Path) -> str:
+              return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+
+          html_path = Path("index.html")
+          css_path = Path("styles.css")
+          js_path = Path("app.js")
+
+          # Hash index.html BEFORE stamping so CSS-only deploys keep the HTML hash stable.
+          html_hash = sha256_short(html_path)
+          css_hash = sha256_short(css_path)
+          js_hash = sha256_short(js_path)
+
+          version_data = {
+              "version": version,
+              "commit": sha,
+              "runNumber": run_number,
+              "buildTime": build_time,
+              "files": {
+                  "html": html_hash,
+                  "css": css_hash,
+                  "js": js_hash,
+              },
+          }
+          Path("version.json").write_text(json.dumps(version_data, indent=2) + "\n", encoding="utf-8")
+
+          hashes_meta = f"html={html_hash},css={css_hash},js={js_hash}"
+          html = html_path.read_text(encoding="utf-8")
+          html = re.sub(
+              r'(<meta\s+name="app-build-version"\s+content=")[^"]*(")',
+              rf'\g<1>{version}\g<2>',
+              html,
+          )
+          html = re.sub(
+              r'(<meta\s+name="app-build-hashes"\s+content=")[^"]*(")',
+              rf'\g<1>{hashes_meta}\g<2>',
+              html,
+          )
+          html = re.sub(
+              r'(href="\./styles\.css)(?:\?v=[^"]*)?(")',
+              rf'\g<1>?v={version}\g<2>',
+              html,
+          )
+          html = re.sub(
+              r'(src="\./app\.js)(?:\?v=[^"]*)?(")',
+              rf'\g<1>?v={version}\g<2>',
+              html,
+          )
+          html_path.write_text(html, encoding="utf-8")
+          print(f"Stamped build version: {version}")
+          print(json.dumps(version_data, indent=2))
+          PY
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact

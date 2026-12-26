@@ -1,0 +1,22 @@
+#!/bin/sh
+# Pre-commit hook: runs static + headless Chrome E2E tests before every commit.
+# Activated locally with: git config core.hooksPath .githooks
+
+set -e
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT"
+
+if command -v python3 >/dev/null 2>&1 && python3 -c "import sys" >/dev/null 2>&1; then
+  PY="python3"
+elif command -v py >/dev/null 2>&1; then
+  PY="py"
+elif command -v python >/dev/null 2>&1 && python -c "import sys" >/dev/null 2>&1; then
+  PY="python"
+else
+  echo "[pre-commit] ERROR: No se encontró Python 3 para correr los tests." >&2
+  exit 1
+fi
+
+echo "[pre-commit] Ejecutando batería de tests con $PY..."
+"$PY" tests/run_tests.py
