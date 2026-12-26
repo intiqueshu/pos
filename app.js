@@ -4,8 +4,12 @@ const LS_KEYS = {
   products: "pos_negocio_products_v3",
   sales: "pos_negocio_sales_v3",
   cfg: "pos_negocio_gs_cfg_v3",
+  auth: "pos_negocio_gs_auth_v1",
   llm: "pos_negocio_llm_cfg_v1"
 };
+
+const SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets";
+const TOKEN_EXPIRY_BUFFER_MS = 60 * 1000;
 
 let products = JSON.parse(localStorage.getItem(LS_KEYS.products) || "null") || DEFAULT_PRODUCTS;
 let sales = JSON.parse(localStorage.getItem(LS_KEYS.sales) || "[]");
@@ -24,6 +28,8 @@ let cart = [];
 let uploadedTickets = [];
 let pendingImportRows = [];
 let accessToken = null;
+let accessTokenExpiresAt = 0;
+let tokenExpiryTimer = null;
 let tokenClient = null;
 
 function fmtARS(n) {
@@ -358,13 +364,177 @@ function updateConnBadge() {
   if (accessToken && gsConfig.sheetId) {
     badge.className = "conn-badge conn-on";
     txt.textContent = "Conectado a Google Sheets";
+    const minsLeft = accessTokenExpiresAt > 0
+      ? Math.max(1, Math.round((accessTokenExpiresAt - Date.now()) / 60000))
+      : 0;
+    badge.title = minsLeft > 0
+      ? `Sesión guardada en localStorage (expira aprox. en ${minsLeft} min)`
+      : "Conectado a Google Sheets";
   } else if (gsConfig.sheetId && gsConfig.clientId) {
     badge.className = "conn-badge conn-off";
     txt.textContent = "Configurado (clic para autorizar)";
+    badge.title = hasStoredAuthForClient(gsConfig.clientId)
+      ? "Sesión vencida: un clic en Autorizar con Google la renueva"
+      : "Hacé clic para conectar con Google Sheets";
   } else {
     badge.className = "conn-badge conn-off";
     txt.textContent = "Sin conectar a Google Sheets";
+    badge.title = "Configurá Google Sheets para sincronizar";
   }
+}
+
+function readStoredAuth() {
+  try {
+    const raw = localStorage.getItem(LS_KEYS.auth);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return (parsed && typeof parsed === "object") ? parsed : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function isStoredTokenValid(auth) {
+  return Boolean(
+    auth &&
+    typeof auth.accessToken === "string" &&
+    auth.accessToken.length > 0 &&
+    auth.clientId &&
+    gsConfig.clientId &&
+    auth.clientId === gsConfig.clientId &&
+    typeof auth.expiresAt === "number" &&
+    Date.now() < (auth.expiresAt - TOKEN_EXPIRY_BUFFER_MS)
+  );
+}
+
+function hasStoredAuthForClient(clientId) {
+  if (!clientId) return false;
+  const auth = readStoredAuth();
+  return Boolean(auth && auth.authorized === true && auth.clientId === clientId);
+}
+
+function scheduleTokenExpiryCheck() {
+  if (tokenExpiryTimer) {
+    clearTimeout(tokenExpiryTimer);
+    tokenExpiryTimer = null;
+  }
+  if (!accessToken || !accessTokenExpiresAt) return;
+  const msLeft = accessTokenExpiresAt - TOKEN_EXPIRY_BUFFER_MS - Date.now();
+  if (msLeft <= 0) {
+    clearAuthSession(true);
+    updateConnBadge();
+    showMsg("sheetsMsg", "La sesión anterior venció. Hacé clic en 'Autorizar con Google' para renovarla.", "warn");
+    return;
+  }
+  const delay = Math.min(msLeft, 2147483647);
+  tokenExpiryTimer = setTimeout(() => {
+    tokenExpiryTimer = null;
+    clearAuthSession(true);
+    updateConnBadge();
+    showMsg("sheetsMsg", "Tu sesión de Google venció. Hacé clic en 'Autorizar con Google' para renovarla.", "warn");
+  }, delay);
+}
+
+function saveAuthSession(resp, clientId) {
+  const prev = readStoredAuth();
+  const expiresInSec = Number(resp.expires_in) > 0 ? Number(resp.expires_in) : 3600;
+  const authData = {
+    accessToken: resp.access_token,
+    expiresAt: Date.now() + expiresInSec * 1000,
+    tokenType: resp.token_type || "Bearer",
+    scope: resp.scope || SHEETS_SCOPE,
+    clientId: clientId || gsConfig.clientId,
+    authorized: true,
+    authorizedAt: Date.now(),
+    lastSyncAt: (prev && prev.clientId === (clientId || gsConfig.clientId)) ? (prev.lastSyncAt || 0) : 0
+  };
+  accessToken = authData.accessToken;
+  accessTokenExpiresAt = authData.expiresAt;
+  try {
+    localStorage.setItem(LS_KEYS.auth, JSON.stringify(authData));
+  } catch (_) {}
+  scheduleTokenExpiryCheck();
+}
+
+function markAuthLastSync() {
+  const auth = readStoredAuth();
+  if (!auth) return;
+  auth.lastSyncAt = Date.now();
+  try {
+    localStorage.setItem(LS_KEYS.auth, JSON.stringify(auth));
+  } catch (_) {}
+}
+
+function clearAuthSession(keepAuthorizedFlag = false) {
+  if (tokenExpiryTimer) {
+    clearTimeout(tokenExpiryTimer);
+    tokenExpiryTimer = null;
+  }
+  accessToken = null;
+  accessTokenExpiresAt = 0;
+  if (keepAuthorizedFlag) {
+    const prev = readStoredAuth();
+    if (prev && prev.authorized) {
+      try {
+        localStorage.setItem(LS_KEYS.auth, JSON.stringify({
+          accessToken: "",
+          expiresAt: 0,
+          tokenType: prev.tokenType || "Bearer",
+          scope: prev.scope || SHEETS_SCOPE,
+          clientId: prev.clientId || gsConfig.clientId,
+          authorized: true,
+          authorizedAt: prev.authorizedAt || Date.now(),
+          lastSyncAt: prev.lastSyncAt || 0
+        }));
+      } catch (_) {}
+      return;
+    }
+  }
+  try {
+    localStorage.removeItem(LS_KEYS.auth);
+  } catch (_) {}
+}
+
+function restoreAuthSession() {
+  if (!gsConfig.clientId || !gsConfig.sheetId) return;
+  const savedAuth = readStoredAuth();
+  if (isStoredTokenValid(savedAuth)) {
+    accessToken = savedAuth.accessToken;
+    accessTokenExpiresAt = savedAuth.expiresAt;
+    scheduleTokenExpiryCheck();
+    const minsLeft = Math.max(1, Math.round((savedAuth.expiresAt - Date.now()) / 60000));
+    showMsg("sheetsMsg", `Sesión restaurada automáticamente desde localStorage (expira aprox. en ${minsLeft} min).`, "ok");
+  } else if (hasStoredAuthForClient(gsConfig.clientId)) {
+    clearAuthSession(true);
+    showMsg("sheetsMsg", "La sesión anterior venció. Hacé clic en 'Autorizar con Google' para renovarla.", "warn");
+  }
+}
+
+function bindAuthStorageSync() {
+  window.addEventListener("storage", (ev) => {
+    if (ev.key === LS_KEYS.auth) {
+      const savedAuth = readStoredAuth();
+      if (isStoredTokenValid(savedAuth)) {
+        accessToken = savedAuth.accessToken;
+        accessTokenExpiresAt = savedAuth.expiresAt;
+        scheduleTokenExpiryCheck();
+      } else {
+        if (tokenExpiryTimer) {
+          clearTimeout(tokenExpiryTimer);
+          tokenExpiryTimer = null;
+        }
+        accessToken = null;
+        accessTokenExpiresAt = 0;
+      }
+      updateConnBadge();
+    } else if (ev.key === LS_KEYS.cfg && ev.newValue) {
+      try {
+        gsConfig = JSON.parse(ev.newValue);
+        loadConfigForm();
+        updateConnBadge();
+      } catch (_) {}
+    }
+  });
 }
 
 function loadConfigForm() {
@@ -383,16 +553,20 @@ function saveLlmSettings() {
 }
 
 function saveSheetsConfig() {
+  const prevClientId = gsConfig.clientId;
   gsConfig.clientId = document.getElementById("gsClientId").value.trim();
   gsConfig.sheetId = extractSheetId(document.getElementById("gsSheetUrl").value);
   gsConfig.invTab = document.getElementById("gsInvTab").value.trim() || "Inventario y Buscador";
   gsConfig.salesTab = document.getElementById("gsSalesTab").value.trim() || "Registro de Ventas";
+  if (prevClientId && prevClientId !== gsConfig.clientId) {
+    clearAuthSession(false);
+  }
   persist();
   updateConnBadge();
   showMsg("sheetsMsg", "Configuración guardada en localStorage.", "ok");
 }
 
-function authorizeGoogle() {
+function authorizeGoogle(opts = {}) {
   saveSheetsConfig();
   if (!gsConfig.clientId || !gsConfig.sheetId) {
     return showMsg("sheetsMsg", "Completá el Client ID y la URL/ID de tu Google Sheet.", "err");
@@ -400,17 +574,25 @@ function authorizeGoogle() {
   if (!window.google || !google.accounts || !google.accounts.oauth2) {
     return showMsg("sheetsMsg", "No se pudo cargar Google Identity Services. Verificá tu conexión a internet.", "err");
   }
+  const forceConsent = Boolean(opts.forceConsent);
+  const promptMode = (forceConsent || !hasStoredAuthForClient(gsConfig.clientId)) ? "consent" : "";
+
   tokenClient = google.accounts.oauth2.initTokenClient({
     client_id: gsConfig.clientId,
-    scope: "https://www.googleapis.com/auth/spreadsheets",
+    scope: SHEETS_SCOPE,
     callback: async (resp) => {
       setOAuthInProgress(false);
       if (resp.error) {
+        if (!forceConsent && (resp.error === "consent_required" || resp.error === "interaction_required")) {
+          clearAuthSession(false);
+          updateConnBadge();
+          return showMsg("sheetsMsg", "Google requiere confirmar permisos nuevamente. Hacé clic en 'Autorizar con Google' otra vez.", "warn");
+        }
         return showMsg("sheetsMsg", "Error de autorización: " + resp.error, "err");
       }
-      accessToken = resp.access_token;
+      saveAuthSession(resp, gsConfig.clientId);
       updateConnBadge();
-      showMsg("sheetsMsg", "Autorización exitosa. Sincronizando datos...", "ok");
+      showMsg("sheetsMsg", "Autorización exitosa. Sesión guardada en localStorage. Sincronizando datos...", "ok");
       await syncFromSheets();
     },
     error_callback: (err) => {
@@ -423,11 +605,11 @@ function authorizeGoogle() {
     }
   });
   setOAuthInProgress(true);
-  tokenClient.requestAccessToken({ prompt: "consent" });
+  tokenClient.requestAccessToken({ prompt: promptMode });
 }
 
 function disconnectGoogle() {
-  accessToken = null;
+  clearAuthSession(false);
   updateConnBadge();
   showMsg("sheetsMsg", "Sesión desconectada. Tus datos siguen guardados en localStorage.", "info");
 }
@@ -443,6 +625,12 @@ async function sheetsFetch(url, opts = {}) {
     }
   });
   if (!res.ok) {
+    if (res.status === 401) {
+      clearAuthSession(true);
+      updateConnBadge();
+      showMsg("sheetsMsg", "Tu sesión de Google venció. Hacé clic en 'Autorizar con Google' para renovarla.", "warn");
+      throw new Error("Sesión vencida (HTTP 401). Volvé a autorizar con Google.");
+    }
     const txt = await res.text();
     throw new Error(`HTTP ${res.status}: ${txt.slice(0, 180)}`);
   }
@@ -588,6 +776,7 @@ async function syncFromSheets() {
     })).reverse();
 
     persist();
+    markAuthLastSync();
     renderAll();
     showMsg("sheetsMsg", `Sincronizado: ${products.length} productos (${dupChanges.length} IDs reparados) y ${sales.length} ventas desde Google Sheets.`, "ok");
   } catch (err) {
@@ -1411,6 +1600,8 @@ if (startupFixes.length > 0) {
 
 initOriginHelper();
 loadConfigForm();
+restoreAuthSession();
+bindAuthStorageSync();
 restoreSavedTab();
 renderAll();
 initVersionUpdater();

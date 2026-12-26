@@ -159,6 +159,7 @@ class StaticIntegrityTests(unittest.TestCase):
             "pos_negocio_products_v3",
             "pos_negocio_sales_v3",
             "pos_negocio_gs_cfg_v3",
+            "pos_negocio_gs_auth_v1",
             "pos_negocio_llm_cfg_v1",
         ]
         for key in expected_keys:

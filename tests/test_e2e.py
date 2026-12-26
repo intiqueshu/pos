@@ -13,17 +13,22 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INDEX_PATH = os.path.join(REPO_ROOT, "index.html")
 
 MOCK_GSI_JS = r"""
-window.__gsiConfig = { mode: "success", token: "mock-access-token", error: "access_denied" };
+window.__gsiConfig = { mode: "success", token: "mock-access-token", expires_in: 3600, error: "access_denied" };
 window.__gsiCalls = [];
 window.google = {
   accounts: {
     oauth2: {
       initTokenClient(opts) {
-        window.__gsiCalls.push({ client_id: opts.client_id, scope: opts.scope });
+        const call = { client_id: opts.client_id, scope: opts.scope, prompt: null };
+        window.__gsiCalls.push(call);
         return {
           requestAccessToken(reqOpts) {
+            call.prompt = reqOpts && reqOpts.prompt !== undefined ? reqOpts.prompt : null;
             if (window.__gsiConfig.mode === "success") {
-              opts.callback({ access_token: window.__gsiConfig.token });
+              opts.callback({
+                access_token: window.__gsiConfig.token,
+                expires_in: window.__gsiConfig.expires_in
+              });
             } else {
               opts.callback({ error: window.__gsiConfig.error });
             }
@@ -1027,6 +1032,149 @@ class POSE2ETests(unittest.TestCase):
             return document.getElementById("sheetsMsg").textContent;
         })()""")
         self.assertIn("popup_closed_by_user", err_msg)
+
+    def test_auth_session_persists_across_reload_and_handles_expiry_and_401(self):
+        cfg = {
+            "clientId": "cid-persist.apps.googleusercontent.com",
+            "sheetId": "SHEET-PERSIST",
+            "invTab": "Inventario y Buscador",
+            "salesTab": "Registro de Ventas",
+        }
+        # Authorize and verify token + metadata stored in localStorage
+        self.reload_clean({"pos_negocio_gs_cfg_v3": cfg})
+        self.js("""(async () => {
+            window.__gsiCalls = [];
+            window.__gsiConfig.token = "tok-persisted-1";
+            window.__gsiConfig.expires_in = 3600;
+            window.__fetchHandler = async () => ({ ok: true, json: { values: [] } });
+            authorizeGoogle();
+            await new Promise(r => setTimeout(r, 100));
+        })()""")
+        auth = self.js('JSON.parse(localStorage.getItem("pos_negocio_gs_auth_v1"))')
+        self.assertEqual(self.js("window.__gsiCalls[0].prompt"), "consent")
+        self.assertEqual(auth["accessToken"], "tok-persisted-1")
+        self.assertEqual(auth["clientId"], cfg["clientId"])
+        self.assertTrue(auth["authorized"])
+        self.assertGreater(auth["expiresAt"], 0)
+        self.assertGreater(auth["lastSyncAt"], 0)
+
+        # Reload page WITHOUT clearing localStorage: token & connected badge restore automatically
+        self.chrome.navigate_and_wait(f"{self.base_url}/index.html")
+        self.chrome.eval_js("window.__installTestHooks()")
+        restored = self.js("""({
+            token: accessToken,
+            badge: document.getElementById("connText").textContent.trim(),
+            badgeCls: document.getElementById("connBadge").className,
+            msg: document.getElementById("sheetsMsg").textContent
+        })""")
+        self.assertEqual(restored["token"], "tok-persisted-1")
+        self.assertEqual(restored["badge"], "Conectado a Google Sheets")
+        self.assertIn("conn-on", restored["badgeCls"])
+        self.assertIn("restaurada automáticamente", restored["msg"])
+
+        # HTTP 401 clears token but keeps authorized flag for prompt-less renewal
+        err_401 = self.js("""(async () => {
+            window.__fetchHandler = async () => ({ ok: false, status: 401, text: "Unauthorized" });
+            let thrown = "";
+            try {
+                await sheetsFetch("https://sheets.googleapis.com/v4/test");
+            } catch (e) {
+                thrown = e.message;
+            }
+            return {
+                thrown,
+                token: accessToken,
+                badge: document.getElementById("connText").textContent.trim(),
+                auth: JSON.parse(localStorage.getItem("pos_negocio_gs_auth_v1"))
+            };
+        })()""")
+        self.assertIn("401", err_401["thrown"])
+        self.assertIsNone(err_401["token"])
+        self.assertEqual(err_401["badge"], "Configurado (clic para autorizar)")
+        self.assertTrue(err_401["auth"]["authorized"])
+        self.assertEqual(err_401["auth"]["accessToken"], "")
+
+        # Re-authorizing with authorized=true uses prompt="" (no forced consent)
+        self.js("""(async () => {
+            window.__gsiCalls = [];
+            window.__gsiConfig.token = "tok-renewed-2";
+            window.__fetchHandler = async () => ({ ok: true, json: { values: [] } });
+            authorizeGoogle();
+            await new Promise(r => setTimeout(r, 100));
+        })()""")
+        self.assertEqual(self.js("window.__gsiCalls[0].prompt"), "")
+        self.assertEqual(self.js("accessToken"), "tok-renewed-2")
+
+        # Expired token on reload is not restored, keeps authorized=true
+        self.js("""(() => {
+            const a = JSON.parse(localStorage.getItem("pos_negocio_gs_auth_v1"));
+            a.expiresAt = Date.now() - 5000;
+            localStorage.setItem("pos_negocio_gs_auth_v1", JSON.stringify(a));
+        })()""")
+        self.chrome.navigate_and_wait(f"{self.base_url}/index.html")
+        self.chrome.eval_js("window.__installTestHooks()")
+        exp_state = self.js("""({
+            token: accessToken,
+            badge: document.getElementById("connText").textContent.trim(),
+            msg: document.getElementById("sheetsMsg").textContent,
+            auth: JSON.parse(localStorage.getItem("pos_negocio_gs_auth_v1"))
+        })""")
+        self.assertIsNone(exp_state["token"])
+        self.assertEqual(exp_state["badge"], "Configurado (clic para autorizar)")
+        self.assertIn("venció", exp_state["msg"])
+        self.assertTrue(exp_state["auth"]["authorized"])
+
+        # Changing clientId invalidates stored auth session
+        self.js("""(() => {
+            document.getElementById("gsClientId").value = "other-client.apps.googleusercontent.com";
+            saveSheetsConfig();
+        })()""")
+        self.assertIsNone(self.js('localStorage.getItem("pos_negocio_gs_auth_v1")'))
+
+    def test_auth_disconnect_removes_storage_and_consent_required_resets_flag(self):
+        cfg = {
+            "clientId": "cid-disc.apps.googleusercontent.com",
+            "sheetId": "SHEET-DISC",
+            "invTab": "Inventario y Buscador",
+            "salesTab": "Registro de Ventas",
+        }
+        self.reload_clean({
+            "pos_negocio_gs_cfg_v3": cfg,
+            "pos_negocio_gs_auth_v1": {
+                "accessToken": "tok-old",
+                "expiresAt": 9999999999999,
+                "clientId": cfg["clientId"],
+                "authorized": True,
+                "authorizedAt": 1000
+            }
+        })
+        self.assertEqual(self.js("accessToken"), "tok-old")
+
+        # Disconnect removes auth storage completely
+        self.js("disconnectGoogle();")
+        self.assertIsNone(self.js("accessToken"))
+        self.assertIsNone(self.js('localStorage.getItem("pos_negocio_gs_auth_v1")'))
+
+        # Next authorize uses prompt="consent"
+        self.js("""(async () => {
+            window.__gsiCalls = [];
+            window.__gsiConfig.mode = "success";
+            window.__fetchHandler = async () => ({ ok: true, json: { values: [] } });
+            authorizeGoogle();
+            await new Promise(r => setTimeout(r, 100));
+        })()""")
+        self.assertEqual(self.js("window.__gsiCalls[0].prompt"), "consent")
+
+        # Simulate expired token + consent_required error => clears authorized flag
+        self.js("""(() => {
+            clearAuthSession(true);
+            window.__gsiConfig.mode = "error";
+            window.__gsiConfig.error = "consent_required";
+            authorizeGoogle();
+            window.__gsiConfig.mode = "success";
+        })()""")
+        self.assertIsNone(self.js('localStorage.getItem("pos_negocio_gs_auth_v1")'))
+        self.assertIn("confirmar permisos nuevamente", self.js('document.getElementById("sheetsMsg").textContent'))
 
     def test_copy_origin(self):
         self.js("copyOrigin();")
