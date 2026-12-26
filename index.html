@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>POS & Stock — Conectado a Google Sheets</title>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <style>
     :root {
       --navy: #1e293b;
@@ -21,6 +22,8 @@
       --amber-bg: #fef3c7;
       --red: #b91c1c;
       --red-bg: #fee2e2;
+      --purple: #6d28d9;
+      --purple-bg: #ede9fe;
     }
     * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
     body { margin: 0; background: var(--bg); color: var(--text); }
@@ -43,16 +46,18 @@
       border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 13px; white-space: nowrap;
     }
     nav button.active { background: #fff; color: var(--navy); }
-    main { max-width: 1200px; margin: 18px auto; padding: 0 16px 40px; }
+    main { max-width: 1240px; margin: 18px auto; padding: 0 16px 40px; }
     .view { display: none; }
     .view.active { display: block; }
-    .grid-pos { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; }
-    @media (max-width: 860px) { .grid-pos { grid-template-columns: 1fr; } }
+    .grid-pos { display: grid; grid-template-columns: 1.45fr 1fr; gap: 16px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 860px) { .grid-pos, .grid-2 { grid-template-columns: 1fr; } }
     .card {
       background: var(--card); border: 1px solid var(--border); border-radius: 10px;
-      padding: 16px; box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+      padding: 16px; box-shadow: 0 1px 2px rgba(0,0,0,0.04); margin-bottom: 16px;
     }
     .card h2 { margin: 0 0 12px; font-size: 16px; color: var(--navy); }
+    .card h3 { margin: 0 0 8px; font-size: 14px; color: var(--navy); }
     input, select, textarea {
       width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 6px;
       font-size: 14px; color: var(--text); background: #fff;
@@ -60,11 +65,14 @@
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 6px;
       padding: 9px 14px; border-radius: 6px; border: none; cursor: pointer;
-      font-weight: 600; font-size: 13px;
+      font-weight: 600; font-size: 13px; transition: opacity 0.15s;
     }
+    .btn:hover { opacity: 0.92; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .btn-primary { background: var(--blue); color: #fff; }
     .btn-success { background: var(--green); color: #fff; }
     .btn-danger { background: var(--red); color: #fff; }
+    .btn-purple { background: var(--purple); color: #fff; }
     .btn-ghost { background: #e2e8f0; color: var(--navy); }
     .btn-sm { padding: 4px 8px; font-size: 12px; }
     .prod-list {
@@ -86,15 +94,22 @@
     .pill-ok { background: var(--green-bg); color: var(--green); }
     .pill-low { background: var(--amber-bg); color: var(--amber); }
     .pill-out { background: var(--red-bg); color: var(--red); }
+    .pill-info { background: #e0f2fe; color: #0369a1; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
     th { background: #f8fafc; font-weight: 700; color: var(--navy); position: sticky; top: 0; }
     .cart-row {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 8px 0; border-bottom: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 6px;
+      padding: 10px 0; border-bottom: 1px solid var(--border);
     }
-    .qty-ctrl { display: inline-flex; align-items: center; gap: 6px; }
+    .cart-row-top {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .qty-ctrl { display: inline-flex; align-items: center; gap: 4px; }
     .qty-ctrl button { width: 26px; height: 26px; border: 1px solid var(--border); background: #fff; border-radius: 4px; cursor: pointer; font-weight: 700; }
+    .qty-input {
+      width: 68px !important; padding: 4px 6px !important; text-align: center; font-weight: 700; font-size: 13px !important;
+    }
     .total-box {
       margin-top: 12px; padding: 12px; background: #f8fafc; border-radius: 8px;
       display: flex; justify-content: space-between; align-items: center; font-size: 18px; font-weight: 700;
@@ -115,6 +130,19 @@
     .msg-ok { background: var(--green-bg); color: var(--green); }
     .msg-err { background: var(--red-bg); color: var(--red); }
     .msg-info { background: #e0f2fe; color: #0369a1; }
+    .msg-warn { background: var(--amber-bg); color: var(--amber); }
+    .drop-zone {
+      border: 2px dashed var(--border); border-radius: 8px; padding: 20px; text-align: center;
+      background: #f8fafc; cursor: pointer; transition: border-color 0.15s, background 0.15s;
+    }
+    .drop-zone:hover { border-color: var(--purple); background: var(--purple-bg); }
+    .thumb-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .thumb {
+      border: 1px solid var(--border); border-radius: 6px; padding: 4px; background: #fff;
+      display: flex; align-items: center; gap: 6px; font-size: 12px;
+    }
+    .thumb img { width: 38px; height: 38px; object-fit: cover; border-radius: 4px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
   </style>
 </head>
 <body>
@@ -131,6 +159,7 @@
     <button class="active" data-tab="pos" onclick="switchTab('pos')">Caja / Venta</button>
     <button data-tab="sales" onclick="switchTab('sales')">Registro de Ventas (<span id="salesCount">0</span>)</button>
     <button data-tab="inv" onclick="switchTab('inv')">Inventario (<span id="invCount">0</span>)</button>
+    <button data-tab="llm" onclick="switchTab('llm')">Cargar Tickets (IA / XLS)</button>
     <button data-tab="sheets" onclick="switchTab('sheets')">Conectar Google Sheets</button>
   </nav>
 
@@ -151,6 +180,7 @@
 
         <div class="card">
           <h2>Carrito de Venta</h2>
+          <p style="font-size:12px; color:var(--muted); margin:-6px 0 8px;">Podés editar cantidades decimales (ej: <code>0.5</code> kg o <code>1.25</code> kg).</p>
           <div id="cartItems"><p style="color:var(--muted); font-size:13px;">Tocá un producto para agregarlo.</p></div>
           <div class="total-box">
             <span>Total</span>
@@ -220,18 +250,29 @@
             <input id="invSearch" type="text" placeholder="Filtrar..." style="max-width:200px;" oninput="renderInvTable()" />
             <button class="btn btn-success btn-sm" onclick="toggleAddProdForm()">+ Agregar Producto</button>
             <button class="btn btn-primary btn-sm" onclick="syncFromSheets()">Sincronizar Sheets</button>
+            <button class="btn btn-ghost btn-sm" onclick="exportInvXLSX()">Exportar XLSX</button>
             <button class="btn btn-ghost btn-sm" onclick="exportInvCSV()">Exportar CSV</button>
           </div>
         </div>
+        <div id="invNotice"></div>
         <div id="addProdForm" style="display:none; background:#f8fafc; border:1px solid var(--border); border-radius:8px; padding:14px; margin-bottom:14px;">
           <h3 style="margin:0 0 10px; font-size:14px; color:var(--navy);">Nuevo Producto</h3>
           <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));">
-            <div><label>Código</label><input id="npCode" type="text" placeholder="Auto (ej: P-001)" /></div>
-            <div><label>Nombre *</label><input id="npName" type="text" placeholder="Ej: Coca Cola 500cc" /></div>
-            <div><label>Categoría</label><input id="npCat" type="text" placeholder="Ej: Bebidas" /></div>
+            <div><label>Código (Auto n+1)</label><input id="npCode" type="text" placeholder="Auto (ej: P-001)" /></div>
+            <div><label>Nombre *</label><input id="npName" type="text" placeholder="Ej: Pan francés" /></div>
+            <div><label>Categoría</label><input id="npCat" type="text" placeholder="Ej: Panadería" /></div>
             <div><label>Precio Venta ($) *</label><input id="npPrice" type="number" step="0.01" placeholder="2300" /></div>
             <div><label>Costo Unit. ($)</label><input id="npCost" type="number" step="0.01" placeholder="1900" /></div>
-            <div><label>Stock Inicial</label><input id="npStock" type="number" value="0" /></div>
+            <div><label>Stock Inicial</label><input id="npStock" type="number" step="any" value="0" /></div>
+            <div>
+              <label>Unidad / Venta</label>
+              <select id="npUnit">
+                <option value="u">Unidad (u)</option>
+                <option value="kg">Kilogramo (kg - parcial)</option>
+                <option value="g">Gramo (g - parcial)</option>
+                <option value="L">Litro (L - parcial)</option>
+              </select>
+            </div>
           </div>
           <div style="display:flex; gap:8px; margin-top:6px;">
             <button class="btn btn-success btn-sm" onclick="addProduct()">Guardar Producto</button>
@@ -256,6 +297,97 @@
               </tr>
             </thead>
             <tbody id="invBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- LLM / TICKETS / XLS IMPORT -->
+    <section id="view-llm" class="view">
+      <div class="grid-2">
+        <div class="card">
+          <h2>1. Procesar Tickets de Compra con IA (LLM)</h2>
+          <p style="font-size:13px; color:var(--muted); margin-top:0;">
+            Subí fotos o PDFs de tickets de compra grande. Podés procesarlos directo con tu API Key de OpenAI/Gemini o copiar el prompt para pegarlo en cualquier chat IA y luego importar el archivo Excel estándar.
+          </p>
+
+          <div class="form-grid">
+            <div>
+              <label>Proveedor IA</label>
+              <select id="llmProvider" onchange="saveLlmSettings()">
+                <option value="gemini">Google Gemini API</option>
+                <option value="openai">OpenAI API (GPT-4o / GPT-4o-mini)</option>
+              </select>
+            </div>
+            <div>
+              <label>API Key (se guarda solo en tu navegador)</label>
+              <input id="llmApiKey" type="password" placeholder="AIza... o sk-..." onchange="saveLlmSettings()" />
+            </div>
+          </div>
+
+          <div class="drop-zone" onclick="document.getElementById('ticketFiles').click()">
+            <input id="ticketFiles" type="file" accept="image/*,application/pdf" multiple style="display:none;" onchange="handleTicketFiles(event)" />
+            <strong>Tocá para subir fotos de tickets</strong>
+            <div style="font-size:12px; color:var(--muted); margin-top:4px;">Soporta JPG, PNG, WEBP (varios tickets a la vez)</div>
+          </div>
+          <div id="ticketThumbs" class="thumb-list"></div>
+
+          <div style="margin-top:12px;">
+            <label>Texto adicional / aclaraciones (opcional)</label>
+            <textarea id="llmExtraPrompt" rows="2" placeholder="Ej: El pan viene por kg, aplicar 30% de margen si no tiene precio de venta..."></textarea>
+          </div>
+
+          <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:12px;">
+            <button class="btn btn-purple" id="btnProcessLlm" onclick="processTicketsWithLLM()">Analizar Tickets con IA</button>
+            <button class="btn btn-ghost" onclick="copyStandardPrompt()">Copiar Prompt para Chat IA</button>
+          </div>
+          <div id="llmMsg"></div>
+        </div>
+
+        <div class="card">
+          <h2>2. Importar / Descargar Excel Estándar (.xlsx)</h2>
+          <p style="font-size:13px; color:var(--muted); margin-top:0;">
+            Columnas estándar: <code>codigo</code>, <code>nombre</code>, <code>categoria</code>, <code>precio_venta</code>, <code>costo_unit</code>, <code>cantidad_compra</code>, <code>unidad</code>. Si el producto ya existe (mismo código o nombre), <strong>suma</strong> la cantidad al stock. Si es nuevo, le asigna el próximo ID (<code>n+1</code>).
+          </p>
+
+          <div class="drop-zone" onclick="document.getElementById('xlsImportFile').click()">
+            <input id="xlsImportFile" type="file" accept=".xlsx,.xls,.csv" style="display:none;" onchange="handleImportXLS(event)" />
+            <strong>Subir Excel / CSV estándar para actualizar stock</strong>
+            <div style="font-size:12px; color:var(--muted); margin-top:4px;">Actualiza stock y costos en lote automáticamente</div>
+          </div>
+
+          <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:12px;">
+            <button class="btn btn-primary btn-sm" onclick="downloadTemplateXLSX()">Descargar Plantilla Estándar (.xlsx)</button>
+            <button class="btn btn-ghost btn-sm" onclick="clearPendingImport()">Limpiar Vista Previa</button>
+          </div>
+          <div id="importMsg"></div>
+        </div>
+      </div>
+
+      <div class="card" id="previewCard" style="display:none;">
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+          <h2 style="margin:0;">Vista Previa de Compra / Actualización de Stock (<span id="pendingCount">0</span> ítems)</h2>
+          <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            <button class="btn btn-ghost btn-sm" onclick="exportPendingToXLSX()">Descargar como Excel Estándar (.xlsx)</button>
+            <button class="btn btn-success btn-sm" onclick="applyPendingImport()">Aplicar al Stock y Sincronizar</button>
+          </div>
+        </div>
+        <div style="overflow-x:auto; max-height:420px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Código</th>
+                <th>Nombre</th>
+                <th>Categoría</th>
+                <th>Unidad</th>
+                <th>Costo Unit.</th>
+                <th>Precio Venta</th>
+                <th>Cant. a Sumar</th>
+                <th>Acción</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="pendingBody"></tbody>
           </table>
         </div>
       </div>
@@ -314,13 +446,13 @@
   </main>
 
   <script>
-    // Embedded initial inventory (from control_negocio_google_sheets.xlsx)
     const DEFAULT_PRODUCTS = [];
 
     const LS_KEYS = {
       products: "pos_negocio_products_v3",
       sales: "pos_negocio_sales_v3",
-      cfg: "pos_negocio_gs_cfg_v3"
+      cfg: "pos_negocio_gs_cfg_v3",
+      llm: "pos_negocio_llm_cfg_v1"
     };
 
     let products = JSON.parse(localStorage.getItem(LS_KEYS.products) || "null") || DEFAULT_PRODUCTS;
@@ -331,7 +463,14 @@
       invTab: "Inventario y Buscador",
       salesTab: "Registro de Ventas"
     };
+    let llmConfig = JSON.parse(localStorage.getItem(LS_KEYS.llm) || "null") || {
+      provider: "gemini",
+      apiKey: ""
+    };
+
     let cart = [];
+    let uploadedTickets = [];
+    let pendingImportRows = [];
     let accessToken = null;
     let tokenClient = null;
 
@@ -340,10 +479,61 @@
       return "$ " + Number(n).toLocaleString("es-AR", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
     }
 
+    function fmtQty(n) {
+      const num = Number(n) || 0;
+      return Number(num.toFixed(3)).toString();
+    }
+
     function extractSheetId(val) {
       if (!val) return "";
       const m = val.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
       return m ? m[1] : val.trim();
+    }
+
+    // Extract numeric ID from codes like "P-001", "P-12", "45"
+    function parseCodeNum(code) {
+      if (!code) return 0;
+      const m = String(code).match(/(\d+)$/);
+      return m ? parseInt(m[1], 10) : 0;
+    }
+
+    function formatCode(num) {
+      return `P-${String(num).padStart(3, "0")}`;
+    }
+
+    // ALWAYS returns max existing numeric ID + 1 (n+1)
+    function getNextProductCode(list = products) {
+      let maxNum = 0;
+      for (const p of list) {
+        const n = parseCodeNum(p.code);
+        if (n > maxNum) maxNum = n;
+      }
+      return formatCode(maxNum + 1);
+    }
+
+    // Detects and repairs duplicate IDs keeping the FIRST occurrence and moving LATER ones to n+1
+    function repairDuplicateIds(list) {
+      const seen = new Set();
+      let maxNum = 0;
+      for (const p of list) {
+        const n = parseCodeNum(p.code);
+        if (n > maxNum) maxNum = n;
+      }
+
+      const changes = [];
+      for (let i = 0; i < list.length; i++) {
+        const p = list[i];
+        const rawCode = (p.code || "").trim();
+        const key = rawCode.toUpperCase();
+        if (!rawCode || seen.has(key)) {
+          maxNum += 1;
+          const newCode = formatCode(maxNum);
+          changes.push({ name: p.name, oldCode: rawCode || "(vacío)", newCode, row: p.row || (i + 5) });
+          p.code = newCode;
+        }
+        seen.add(p.code.toUpperCase());
+      }
+      return changes;
     }
 
     function persist() {
@@ -362,7 +552,7 @@
     function getSoldCount(name) {
       return sales
         .filter(s => s.product === name && s.status === "Vendido")
-        .reduce((sum, s) => sum + Number(s.qty || 0), 0);
+        .reduce((sum, s) => sum + (Number(s.qty) || 0), 0);
     }
 
     function populateCategories() {
@@ -389,16 +579,17 @@
       }
       grid.innerHTML = filtered.map(p => {
         const stock = (Number(p.stockInit) || 0) - getSoldCount(p.name);
+        const unit = p.unit || "u";
         const pillCls = stock <= 0 ? "pill-out" : stock <= 3 ? "pill-low" : "pill-ok";
-        const pillTxt = stock <= 0 ? "Sin stock" : `Stock: ${stock}`;
+        const pillTxt = stock <= 0 ? "Sin stock" : `Stock: ${fmtQty(stock)} ${unit !== "u" ? unit : ""}`;
         return `
           <div class="prod-item" onclick="addToCart('${p.code}')">
             <div>
               <div class="prod-name">${p.name}</div>
-              <div class="prod-meta">${p.code} · ${p.category}</div>
+              <div class="prod-meta">${p.code} · ${p.category}${unit !== "u" ? " · por " + unit : ""}</div>
             </div>
             <div style="display:flex; justify-content:space-between; align-items:center;">
-              <span class="prod-price">${p.price !== null ? fmtARS(p.price) : "Sin precio"}</span>
+              <span class="prod-price">${p.price !== null ? fmtARS(p.price) : "Sin precio"}${unit !== "u" ? "/" + unit : ""}</span>
               <span class="pill ${pillCls}">${pillTxt}</span>
             </div>
           </div>`;
@@ -408,11 +599,13 @@
     function addToCart(code) {
       const prod = products.find(p => p.code === code);
       if (!prod) return;
+      const unit = prod.unit || "u";
+      const step = (unit === "kg" || unit === "L" || unit === "g") ? 0.5 : 1;
       const existing = cart.find(i => i.code === code);
       if (existing) {
-        existing.qty += 1;
+        existing.qty = Number((existing.qty + step).toFixed(3));
       } else {
-        cart.push({ code: prod.code, name: prod.name, price: Number(prod.price) || 0, qty: 1 });
+        cart.push({ code: prod.code, name: prod.name, price: Number(prod.price) || 0, qty: 1, unit });
       }
       renderCart();
     }
@@ -420,8 +613,20 @@
     function changeQty(code, delta) {
       const item = cart.find(i => i.code === code);
       if (!item) return;
-      item.qty += delta;
+      item.qty = Number((item.qty + delta).toFixed(3));
       if (item.qty <= 0) cart = cart.filter(i => i.code !== code);
+      renderCart();
+    }
+
+    function setQtyDirect(code, rawVal) {
+      const item = cart.find(i => i.code === code);
+      if (!item) return;
+      const val = parseFloat(String(rawVal).replace(",", "."));
+      if (isNaN(val) || val <= 0) {
+        cart = cart.filter(i => i.code !== code);
+      } else {
+        item.qty = Number(val.toFixed(3));
+      }
       renderCart();
     }
 
@@ -441,18 +646,31 @@
       el.innerHTML = cart.map(item => {
         const sub = item.price * item.qty;
         total += sub;
+        const unit = item.unit || "u";
+        const isFrac = (unit === "kg" || unit === "L" || unit === "g");
+        const step = isFrac ? 0.25 : 1;
         return `
           <div class="cart-row">
-            <div style="flex:1;">
-              <div style="font-weight:600; font-size:13px;">${item.name}</div>
-              <div style="font-size:11px; color:var(--muted);">${fmtARS(item.price)} c/u</div>
+            <div class="cart-row-top">
+              <div style="flex:1;">
+                <div style="font-weight:600; font-size:13px;">${item.name}</div>
+                <div style="font-size:11px; color:var(--muted);">${fmtARS(item.price)} / ${unit}</div>
+              </div>
+              <div class="qty-ctrl">
+                <button onclick="changeQty('${item.code}', -${step})">−</button>
+                <input class="qty-input" type="number" step="any" min="0.001" value="${fmtQty(item.qty)}"
+                       onchange="setQtyDirect('${item.code}', this.value)" title="Cantidad (admite decimales ej: 0.5)" />
+                <button onclick="changeQty('${item.code}', ${step})">+</button>
+              </div>
+              <div style="min-width:74px; text-align:right; font-weight:700; font-size:13px;">${fmtARS(sub)}</div>
             </div>
-            <div class="qty-ctrl">
-              <button onclick="changeQty('${item.code}', -1)">−</button>
-              <span style="min-width:20px; text-align:center; font-weight:700;">${item.qty}</span>
-              <button onclick="changeQty('${item.code}', 1)">+</button>
-            </div>
-            <div style="min-width:74px; text-align:right; font-weight:700; font-size:13px;">${fmtARS(sub)}</div>
+            ${isFrac ? `
+            <div style="display:flex; gap:4px; flex-wrap:wrap;">
+              <button class="btn btn-ghost btn-sm" onclick="setQtyDirect('${item.code}', 0.25)">0.25 ${unit}</button>
+              <button class="btn btn-ghost btn-sm" onclick="setQtyDirect('${item.code}', 0.5)">0.5 ${unit}</button>
+              <button class="btn btn-ghost btn-sm" onclick="setQtyDirect('${item.code}', 0.75)">0.75 ${unit}</button>
+              <button class="btn btn-ghost btn-sm" onclick="setQtyDirect('${item.code}', 1)">1 ${unit}</button>
+            </div>` : ""}
           </div>`;
       }).join("");
       document.getElementById("cartTotal").textContent = fmtARS(total);
@@ -470,8 +688,8 @@
         code: item.code,
         product: item.name,
         price: item.price,
-        qty: item.qty,
-        total: item.price * item.qty,
+        qty: Number(item.qty.toFixed(3)),
+        total: Number((item.price * item.qty).toFixed(2)),
         pay,
         status: "Vendido",
         note,
@@ -518,7 +736,7 @@
           <td>${s.code}</td>
           <td>${s.product}</td>
           <td>${fmtARS(s.price)}</td>
-          <td>${s.qty}</td>
+          <td>${fmtQty(s.qty)}</td>
           <td><strong>${fmtARS(s.total)}</strong></td>
           <td>${s.pay}</td>
           <td><span class="pill pill-ok">${s.status}</span></td>
@@ -537,22 +755,24 @@
       }
       document.getElementById("invBody").innerHTML = rows.map(p => {
         const sold = getSoldCount(p.name);
-        const curr = (Number(p.stockInit) || 0) - sold;
+        const curr = Number(((Number(p.stockInit) || 0) - sold).toFixed(3));
+        const unit = p.unit || "u";
         const pillCls = curr <= 0 ? "pill-out" : curr <= 3 ? "pill-low" : "pill-ok";
         const statTxt = curr <= 0 ? "Sin Stock" : curr <= 3 ? "Bajo Stock" : "OK";
+        const step = (unit === "kg" || unit === "L" || unit === "g") ? 0.5 : 1;
         return `
           <tr>
-            <td>${p.code}</td>
-            <td><strong>${p.name}</strong></td>
+            <td class="mono">${p.code}</td>
+            <td><strong>${p.name}</strong> ${unit !== "u" ? `<span class="pill pill-info">${unit}</span>` : ""}</td>
             <td>${p.category}</td>
             <td>${fmtARS(p.price)}</td>
             <td>${fmtARS(p.cost)}</td>
-            <td>${p.stockInit}</td>
-            <td>${sold}</td>
-            <td><strong>${curr}</strong></td>
+            <td>${fmtQty(p.stockInit)}</td>
+            <td>${fmtQty(sold)}</td>
+            <td><strong>${fmtQty(curr)}</strong></td>
             <td style="white-space:nowrap;">
-              <button class="btn btn-ghost btn-sm" onclick="adjustStock('${p.code}', -1)">−</button>
-              <button class="btn btn-ghost btn-sm" onclick="adjustStock('${p.code}', 1)">+</button>
+              <button class="btn btn-ghost btn-sm" onclick="adjustStock('${p.code}', -${step})">−</button>
+              <button class="btn btn-ghost btn-sm" onclick="adjustStock('${p.code}', ${step})">+</button>
             </td>
             <td><span class="pill ${pillCls}">${statTxt}</span></td>
           </tr>`;
@@ -570,7 +790,7 @@
 
     function showMsg(elId, text, type) {
       const el = document.getElementById(elId);
-      el.innerHTML = `<div class="status-msg msg-${type}">${text}</div>`;
+      if (el) el.innerHTML = `<div class="status-msg msg-${type}">${text}</div>`;
     }
 
     function updateConnBadge() {
@@ -593,6 +813,14 @@
       document.getElementById("gsSheetUrl").value = gsConfig.sheetId || "";
       document.getElementById("gsInvTab").value = gsConfig.invTab || "Inventario y Buscador";
       document.getElementById("gsSalesTab").value = gsConfig.salesTab || "Registro de Ventas";
+      document.getElementById("llmProvider").value = llmConfig.provider || "gemini";
+      document.getElementById("llmApiKey").value = llmConfig.apiKey || "";
+    }
+
+    function saveLlmSettings() {
+      llmConfig.provider = document.getElementById("llmProvider").value;
+      llmConfig.apiKey = document.getElementById("llmApiKey").value.trim();
+      localStorage.setItem(LS_KEYS.llm, JSON.stringify(llmConfig));
     }
 
     function saveSheetsConfig() {
@@ -656,6 +884,8 @@
       const el = document.getElementById("addProdForm");
       el.style.display = el.style.display === "none" ? "block" : "none";
       if (el.style.display === "block") {
+        // Pre-fill default ID as n+1 (max existing numeric ID + 1)
+        document.getElementById("npCode").value = getNextProductCode();
         document.getElementById("npName").focus();
       }
     }
@@ -666,45 +896,49 @@
       if (!name || price === null) {
         return showMsg("npMsg", "Completá al menos el Nombre y el Precio de Venta.", "err");
       }
-      const nextNum = products.length + 1;
-      const code = document.getElementById("npCode").value.trim() || `P-${String(nextNum).padStart(3, "0")}`;
+      let code = document.getElementById("npCode").value.trim();
+      if (!code || products.some(p => p.code.toUpperCase() === code.toUpperCase())) {
+        code = getNextProductCode();
+      }
       const category = document.getElementById("npCat").value.trim() || "General";
       const cost = parseNum(document.getElementById("npCost").value);
-      const stockInit = parseInt(document.getElementById("npStock").value, 10) || 0;
+      const stockInit = parseFloat(String(document.getElementById("npStock").value).replace(",", ".")) || 0;
+      const unit = document.getElementById("npUnit").value || "u";
 
-      const prod = { code, name, category, price, stockInit, cost, notes: "", row: products.length + 5 };
+      const prod = { code, name, category, price, stockInit, cost, unit, notes: "", row: products.length + 5 };
       products.push(prod);
       persist();
       renderAll();
 
-      document.getElementById("npCode").value = "";
+      document.getElementById("npCode").value = getNextProductCode();
       document.getElementById("npName").value = "";
       document.getElementById("npCat").value = "";
       document.getElementById("npPrice").value = "";
       document.getElementById("npCost").value = "";
       document.getElementById("npStock").value = "0";
+      document.getElementById("npUnit").value = "u";
 
       if (accessToken && gsConfig.sheetId) {
         try {
-          const range = encodeURIComponent(`'${gsConfig.invTab}'!A5:J5`);
-          const values = [[prod.code, prod.name, prod.category, prod.price, prod.stockInit, 0, prod.stockInit, prod.stockInit <= 0 ? "Sin Stock" : prod.stockInit <= 3 ? "Bajo Stock" : "OK", "", prod.cost ?? ""]];
+          const range = encodeURIComponent(`'${gsConfig.invTab}'!A5:K5`);
+          const values = [[prod.code, prod.name, prod.category, prod.price, prod.stockInit, 0, prod.stockInit, prod.stockInit <= 0 ? "Sin Stock" : prod.stockInit <= 3 ? "Bajo Stock" : "OK", "", prod.cost ?? "", prod.unit]];
           await sheetsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${gsConfig.sheetId}/values/${range}:append?valueInputOption=USER_ENTERED`, {
             method: "POST",
             body: JSON.stringify({ values })
           });
-          showMsg("npMsg", `Producto "${prod.name}" agregado y guardado en Google Sheets.`, "ok");
+          showMsg("npMsg", `Producto "${prod.name}" (${prod.code}) agregado y guardado en Google Sheets.`, "ok");
         } catch (err) {
           showMsg("npMsg", `Guardado localmente. Error al subir a Sheets: ${err.message}`, "err");
         }
       } else {
-        showMsg("npMsg", `Producto "${prod.name}" agregado localmente.`, "ok");
+        showMsg("npMsg", `Producto "${prod.name}" (${prod.code}) agregado localmente.`, "ok");
       }
     }
 
     async function adjustStock(code, delta) {
       const prod = products.find(p => p.code === code);
       if (!prod) return;
-      prod.stockInit = Math.max(0, (Number(prod.stockInit) || 0) + delta);
+      prod.stockInit = Math.max(0, Number(((Number(prod.stockInit) || 0) + delta).toFixed(3)));
       persist();
       renderAll();
       if (accessToken && gsConfig.sheetId && prod.row) {
@@ -724,20 +958,40 @@
       try {
         if (!accessToken) return showMsg("sheetsMsg", "Hacé clic en 'Autorizar con Google' primero.", "err");
 
-        // 1. Read Inventory tab
-        const invRange = encodeURIComponent(`'${gsConfig.invTab}'!A5:J500`);
+        // 1. Read Inventory tab (A..K, where K is optional unit)
+        const invRange = encodeURIComponent(`'${gsConfig.invTab}'!A5:K500`);
         const invData = await sheetsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${gsConfig.sheetId}/values/${invRange}`);
         const invRows = invData.values || [];
         products = invRows.filter(r => r[1]).map((r, idx) => ({
-          code: r[0] || `P-${String(idx + 1).padStart(3, "0")}`,
+          code: (r[0] || "").trim(),
           name: r[1],
           category: r[2] || "General",
           price: parseNum(r[3]),
           stockInit: parseNum(r[4]) || 0,
           notes: r[8] || "",
           cost: parseNum(r[9]),
+          unit: (r[10] || (String(r[1]).toLowerCase().includes("pan") ? "kg" : "u")).trim(),
           row: idx + 5
         }));
+
+        // Repair duplicate IDs (move the ones that come later in the Excel/Sheet to n+1)
+        const dupChanges = repairDuplicateIds(products);
+        if (dupChanges.length > 0) {
+          for (const ch of dupChanges) {
+            try {
+              const r = encodeURIComponent(`'${gsConfig.invTab}'!A${ch.row}`);
+              await sheetsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${gsConfig.sheetId}/values/${r}?valueInputOption=USER_ENTERED`, {
+                method: "PUT",
+                body: JSON.stringify({ values: [[ch.newCode]] })
+              });
+            } catch (e) {
+              console.warn("Error actualizando ID duplicado en Sheets:", e);
+            }
+          }
+          showMsg("invNotice", `Se repararon ${dupChanges.length} ID(s) duplicado(s) moviendo los últimos: ${dupChanges.map(c => `${c.name} (${c.oldCode}→${c.newCode})`).join(", ")}`, "warn");
+        } else {
+          document.getElementById("invNotice").innerHTML = "";
+        }
 
         // 2. Read Sales Log tab
         const salesRange = encodeURIComponent(`'${gsConfig.salesTab}'!A5:I500`);
@@ -759,7 +1013,7 @@
 
         persist();
         renderAll();
-        showMsg("sheetsMsg", `Sincronizado: ${products.length} productos y ${sales.length} ventas desde Google Sheets.`, "ok");
+        showMsg("sheetsMsg", `Sincronizado: ${products.length} productos (${dupChanges.length} IDs reparados) y ${sales.length} ventas desde Google Sheets.`, "ok");
       } catch (err) {
         showMsg("sheetsMsg", "Error al sincronizar: " + err.message, "err");
       }
@@ -767,7 +1021,12 @@
 
     function parseNum(v) {
       if (v === undefined || v === null || v === "") return null;
-      const n = Number(String(v).replace(/[^0-9.,-]/g, "").replace(/\./g, "").replace(",", "."));
+      const s = String(v).trim();
+      if (/^-?\d+\.\d+$/.test(s) && !s.includes(",")) {
+        const n = Number(s);
+        return isNaN(n) ? null : n;
+      }
+      const n = Number(s.replace(/[^0-9.,-]/g, "").replace(/\./g, "").replace(",", "."));
       return isNaN(n) ? null : n;
     }
 
@@ -780,6 +1039,325 @@
       });
     }
 
+    // ---------- LLM TICKET PROCESSING & XLS IMPORT/EXPORT ----------
+    function handleTicketFiles(ev) {
+      const files = Array.from(ev.target.files || []);
+      for (const file of files) {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const dataUrl = e.target.result;
+          const base64 = dataUrl.split(",")[1];
+          uploadedTickets.push({
+            name: file.name,
+            mimeType: file.type || "image/jpeg",
+            dataUrl,
+            base64
+          });
+          renderTicketThumbs();
+        };
+        reader.readAsDataURL(file);
+      }
+      ev.target.value = "";
+    }
+
+    function removeTicket(idx) {
+      uploadedTickets.splice(idx, 1);
+      renderTicketThumbs();
+    }
+
+    function renderTicketThumbs() {
+      const el = document.getElementById("ticketThumbs");
+      if (!uploadedTickets.length) {
+        el.innerHTML = "";
+        return;
+      }
+      el.innerHTML = uploadedTickets.map((t, i) => `
+        <div class="thumb">
+          ${t.mimeType.startsWith("image/") ? `<img src="${t.dataUrl}" alt="${t.name}" />` : `<span>📄</span>`}
+          <span>${t.name}</span>
+          <button class="btn btn-danger btn-sm" onclick="removeTicket(${i})">×</button>
+        </div>`).join("");
+    }
+
+    function buildStandardPrompt() {
+      const extra = document.getElementById("llmExtraPrompt").value.trim();
+      return `Actuá como un asistente de carga de stock. Analizá los tickets de compra adjuntos y devolvé ÚNICAMENTE un JSON válido (sin texto adicional) con un array de objetos con estas claves exactas:
+[
+  {
+    "codigo": "",
+    "nombre": "Nombre del producto",
+    "categoria": "General",
+    "unidad": "u",
+    "costo_unit": 1000,
+    "precio_venta": 1500,
+    "cantidad_compra": 10
+  }
+]
+Reglas:
+- Si el producto se vende por peso/volumen (ej: pan, queso, fiambre, verdura), usá "unidad": "kg" y la cantidad decimal.
+- Si es por unidad, usá "unidad": "u".
+- "costo_unit" es el precio unitario pagado en el ticket.
+- "precio_venta" dejalo en 0 si no está especificado (o aplicá margen si se indicó abajo).
+- No inventes códigos si no los conocés.
+${extra ? "Instrucciones extra: " + extra : ""}`;
+    }
+
+    function copyStandardPrompt() {
+      navigator.clipboard?.writeText(buildStandardPrompt());
+      showMsg("llmMsg", "Prompt copiado. Pegalo en Gemini/ChatGPT junto con tus tickets y luego subí el Excel o CSV generado.", "ok");
+    }
+
+    async function processTicketsWithLLM() {
+      saveLlmSettings();
+      if (!llmConfig.apiKey) {
+        return showMsg("llmMsg", "Ingresá tu API Key de Gemini u OpenAI, o usá 'Copiar Prompt para Chat IA'.", "err");
+      }
+      if (!uploadedTickets.length) {
+        return showMsg("llmMsg", "Subí al menos una foto o PDF de ticket.", "err");
+      }
+
+      const btn = document.getElementById("btnProcessLlm");
+      btn.disabled = true;
+      btn.textContent = "Analizando tickets...";
+      showMsg("llmMsg", "Enviando tickets a la IA, esperá unos segundos...", "info");
+
+      try {
+        let rawText = "";
+        const prompt = buildStandardPrompt();
+
+        if (llmConfig.provider === "gemini") {
+          const parts = [{ text: prompt }];
+          for (const t of uploadedTickets) {
+            parts.push({ inline_data: { mime_type: t.mimeType, data: t.base64 } });
+          }
+          const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(llmConfig.apiKey)}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts }],
+              generationConfig: { responseMimeType: "application/json" }
+            })
+          });
+          if (!resp.ok) throw new Error(`Gemini HTTP ${resp.status}: ${await resp.text()}`);
+          const data = await resp.json();
+          rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
+        } else {
+          const content = [{ type: "text", text: prompt }];
+          for (const t of uploadedTickets) {
+            content.push({ type: "image_url", image_url: { url: t.dataUrl } });
+          }
+          const resp = await fetch("https://api.openai.com/v1/chat/completions", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "Authorization": "Bearer " + llmConfig.apiKey
+            },
+            body: JSON.stringify({
+              model: "gpt-4o-mini",
+              messages: [{ role: "user", content }],
+              temperature: 0.1
+            })
+          });
+          if (!resp.ok) throw new Error(`OpenAI HTTP ${resp.status}: ${await resp.text()}`);
+          const data = await resp.json();
+          rawText = data.choices?.[0]?.message?.content || "[]";
+        }
+
+        const cleaned = rawText.replace(/```json/gi, "").replace(/```/g, "").trim();
+        const items = JSON.parse(cleaned);
+        if (!Array.isArray(items)) throw new Error("La respuesta de la IA no es una lista JSON válida.");
+
+        pendingImportRows = items.map(it => ({
+          codigo: (it.codigo || "").trim(),
+          nombre: (it.nombre || "").trim(),
+          categoria: (it.categoria || "General").trim(),
+          unidad: (it.unidad || "u").trim(),
+          costo_unit: Number(it.costo_unit) || 0,
+          precio_venta: Number(it.precio_venta) || 0,
+          cantidad_compra: Number(it.cantidad_compra) || 0
+        })).filter(it => it.nombre);
+
+        renderPendingImport();
+        showMsg("llmMsg", `Listo: se extrajeron ${pendingImportRows.length} productos. Revisalos abajo, descargá el .xlsx estándar o aplicalos directo al stock.`, "ok");
+      } catch (err) {
+        showMsg("llmMsg", "Error al procesar con IA: " + err.message, "err");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Analizar Tickets con IA";
+      }
+    }
+
+    function handleImportXLS(ev) {
+      const file = ev.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const wb = XLSX.read(new Uint8Array(e.target.result), { type: "array" });
+          const ws = wb.Sheets[wb.SheetNames[0]];
+          const json = XLSX.utils.sheet_to_json(ws, { defval: "" });
+          if (!json.length) return showMsg("importMsg", "El archivo no tiene filas de datos.", "err");
+
+          pendingImportRows = json.map(row => {
+            const get = (...keys) => {
+              for (const k of keys) {
+                for (const rk of Object.keys(row)) {
+                  if (rk.toLowerCase().trim() === k.toLowerCase()) return row[rk];
+                }
+              }
+              return "";
+            };
+            return {
+              codigo: String(get("codigo", "código", "code", "id") || "").trim(),
+              nombre: String(get("nombre", "producto", "name") || "").trim(),
+              categoria: String(get("categoria", "categoría", "category") || "General").trim(),
+              unidad: String(get("unidad", "unit") || "u").trim(),
+              costo_unit: parseNum(get("costo_unit", "costo", "cost")) || 0,
+              precio_venta: parseNum(get("precio_venta", "precio", "price")) || 0,
+              cantidad_compra: parseNum(get("cantidad_compra", "cantidad", "stock", "qty")) || 0
+            };
+          }).filter(r => r.nombre);
+
+          renderPendingImport();
+          showMsg("importMsg", `Se leyeron ${pendingImportRows.length} ítems del archivo "${file.name}". Revisalos abajo y hacé clic en "Aplicar al Stock".`, "ok");
+        } catch (err) {
+          showMsg("importMsg", "Error leyendo el archivo: " + err.message, "err");
+        }
+      };
+      reader.readAsArrayBuffer(file);
+      ev.target.value = "";
+    }
+
+    function renderPendingImport() {
+      const card = document.getElementById("previewCard");
+      const body = document.getElementById("pendingBody");
+      document.getElementById("pendingCount").textContent = pendingImportRows.length;
+      if (!pendingImportRows.length) {
+        card.style.display = "none";
+        return;
+      }
+      card.style.display = "block";
+      body.innerHTML = pendingImportRows.map((r, i) => {
+        const match = products.find(p =>
+          (r.codigo && p.code.toUpperCase() === r.codigo.toUpperCase()) ||
+          p.name.toLowerCase() === r.nombre.toLowerCase()
+        );
+        const badge = match
+          ? `<span class="pill pill-info">Sumar a ${match.code}</span>`
+          : `<span class="pill pill-ok">Nuevo (n+1)</span>`;
+        return `
+          <tr>
+            <td><input class="mono" value="${r.codigo}" onchange="pendingImportRows[${i}].codigo=this.value.trim()" placeholder="Auto" style="width:90px;" /></td>
+            <td><input value="${r.nombre}" onchange="pendingImportRows[${i}].nombre=this.value.trim()" style="min-width:150px;" /></td>
+            <td><input value="${r.categoria}" onchange="pendingImportRows[${i}].categoria=this.value.trim()" style="width:110px;" /></td>
+            <td>
+              <select onchange="pendingImportRows[${i}].unidad=this.value" style="width:72px;">
+                <option value="u" ${r.unidad === "u" ? "selected" : ""}>u</option>
+                <option value="kg" ${r.unidad === "kg" ? "selected" : ""}>kg</option>
+                <option value="g" ${r.unidad === "g" ? "selected" : ""}>g</option>
+                <option value="L" ${r.unidad === "L" ? "selected" : ""}>L</option>
+              </select>
+            </td>
+            <td><input type="number" step="0.01" value="${r.costo_unit}" onchange="pendingImportRows[${i}].costo_unit=Number(this.value)||0" style="width:90px;" /></td>
+            <td><input type="number" step="0.01" value="${r.precio_venta}" onchange="pendingImportRows[${i}].precio_venta=Number(this.value)||0" style="width:90px;" /></td>
+            <td><input type="number" step="any" value="${r.cantidad_compra}" onchange="pendingImportRows[${i}].cantidad_compra=Number(this.value)||0" style="width:85px;" /></td>
+            <td>${badge}</td>
+            <td><button class="btn btn-danger btn-sm" onclick="pendingImportRows.splice(${i},1); renderPendingImport();">×</button></td>
+          </tr>`;
+      }).join("");
+    }
+
+    function clearPendingImport() {
+      pendingImportRows = [];
+      renderPendingImport();
+    }
+
+    function downloadTemplateXLSX() {
+      const data = [
+        { codigo: "P-001", nombre: "Pan francés", categoria: "Panadería", unidad: "kg", costo_unit: 1200, precio_venta: 2200, cantidad_compra: 10 },
+        { codigo: "", nombre: "Coca Cola 500cc", categoria: "Bebidas", unidad: "u", costo_unit: 1400, precio_venta: 2300, cantidad_compra: 24 }
+      ];
+      const ws = XLSX.utils.json_to_sheet(data);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Compra");
+      XLSX.writeFile(wb, "plantilla_compra_stock.xlsx");
+    }
+
+    function exportPendingToXLSX() {
+      if (!pendingImportRows.length) return;
+      const ws = XLSX.utils.json_to_sheet(pendingImportRows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Compra");
+      const dateStr = new Date().toISOString().slice(0, 10);
+      XLSX.writeFile(wb, `compra_stock_${dateStr}.xlsx`);
+    }
+
+    async function applyPendingImport() {
+      if (!pendingImportRows.length) return;
+      let added = 0;
+      let updated = 0;
+
+      for (const r of pendingImportRows) {
+        if (!r.nombre) continue;
+        let match = products.find(p =>
+          (r.codigo && p.code.toUpperCase() === r.codigo.toUpperCase()) ||
+          p.name.toLowerCase() === r.nombre.toLowerCase()
+        );
+
+        if (match) {
+          match.stockInit = Number(((Number(match.stockInit) || 0) + (Number(r.cantidad_compra) || 0)).toFixed(3));
+          if (r.costo_unit > 0) match.cost = r.costo_unit;
+          if (r.precio_venta > 0) match.price = r.precio_venta;
+          if (r.unidad) match.unit = r.unidad;
+          updated++;
+
+          if (accessToken && gsConfig.sheetId && match.row) {
+            try {
+              const range = encodeURIComponent(`'${gsConfig.invTab}'!D${match.row}:E${match.row}`);
+              await sheetsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${gsConfig.sheetId}/values/${range}?valueInputOption=USER_ENTERED`, {
+                method: "PUT",
+                body: JSON.stringify({ values: [[match.price, match.stockInit]] })
+              });
+            } catch (e) { console.warn(e); }
+          }
+        } else {
+          const newCode = (r.codigo && !products.some(p => p.code.toUpperCase() === r.codigo.toUpperCase()))
+            ? r.codigo
+            : getNextProductCode();
+          const newProd = {
+            code: newCode,
+            name: r.nombre,
+            category: r.categoria || "General",
+            price: r.precio_venta || 0,
+            stockInit: r.cantidad_compra || 0,
+            cost: r.costo_unit || 0,
+            unit: r.unidad || "u",
+            notes: "",
+            row: products.length + 5
+          };
+          products.push(newProd);
+          added++;
+
+          if (accessToken && gsConfig.sheetId) {
+            try {
+              const range = encodeURIComponent(`'${gsConfig.invTab}'!A5:K5`);
+              const values = [[newProd.code, newProd.name, newProd.category, newProd.price, newProd.stockInit, 0, newProd.stockInit, newProd.stockInit <= 0 ? "Sin Stock" : newProd.stockInit <= 3 ? "Bajo Stock" : "OK", "", newProd.cost ?? "", newProd.unit]];
+              await sheetsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${gsConfig.sheetId}/values/${range}:append?valueInputOption=USER_ENTERED`, {
+                method: "POST",
+                body: JSON.stringify({ values })
+              });
+            } catch (e) { console.warn(e); }
+          }
+        }
+      }
+
+      persist();
+      renderAll();
+      pendingImportRows = [];
+      renderPendingImport();
+      showMsg("importMsg", `Stock actualizado: ${updated} producto(s) sumado(s) y ${added} nuevo(s) agregado(s).`, "ok");
+    }
+
     function exportSalesCSV() {
       const hdr = ["Fecha", "Código", "Producto", "Precio Unit.", "Cantidad", "Total", "Medio de Pago", "Estado", "Nota"];
       const lines = [hdr.join(",")].concat(sales.map(s => [s.date, s.code, `"${s.product}"`, s.price, s.qty, s.total, s.pay, s.status, `"${s.note || ""}"`].join(",")));
@@ -787,12 +1365,31 @@
     }
 
     function exportInvCSV() {
-      const hdr = ["Código", "Producto", "Categoría", "Precio Venta", "Costo Unit.", "Stock Inicial", "Vendidos", "Stock Actual"];
+      const hdr = ["Código", "Producto", "Categoría", "Unidad", "Precio Venta", "Costo Unit.", "Stock Inicial", "Vendidos", "Stock Actual"];
       const lines = [hdr.join(",")].concat(products.map(p => {
         const sold = getSoldCount(p.name);
-        return [p.code, `"${p.name}"`, `"${p.category}"`, p.price ?? "", p.cost ?? "", p.stockInit, sold, p.stockInit - sold].join(",");
+        return [p.code, `"${p.name}"`, `"${p.category}"`, p.unit || "u", p.price ?? "", p.cost ?? "", p.stockInit, sold, Number((p.stockInit - sold).toFixed(3))].join(",");
       }));
       downloadCSV("inventario.csv", lines.join("\n"));
+    }
+
+    function exportInvXLSX() {
+      const data = products.map(p => {
+        const sold = getSoldCount(p.name);
+        return {
+          codigo: p.code,
+          nombre: p.name,
+          categoria: p.category,
+          unidad: p.unit || "u",
+          precio_venta: p.price ?? 0,
+          costo_unit: p.cost ?? 0,
+          cantidad_compra: Number((p.stockInit - sold).toFixed(3))
+        };
+      });
+      const ws = XLSX.utils.json_to_sheet(data);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "Inventario");
+      XLSX.writeFile(wb, "inventario_estandar.xlsx");
     }
 
     function downloadCSV(name, content) {
@@ -815,6 +1412,14 @@
       navigator.clipboard?.writeText(origin);
       showMsg("sheetsMsg", "Origen copiado: " + origin, "ok");
     }
+
+    // Repair any duplicate IDs already in localStorage on startup
+    const startupFixes = repairDuplicateIds(products);
+    if (startupFixes.length > 0) {
+      persist();
+      showMsg("invNotice", `Se repararon ${startupFixes.length} ID(s) duplicado(s) locales: ${startupFixes.map(c => `${c.name} (${c.oldCode}→${c.newCode})`).join(", ")}`, "warn");
+    }
+
     initOriginHelper();
     loadConfigForm();
     renderAll();
